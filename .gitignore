@@ -1,0 +1,40 @@
+# Dependencies (پوشه‌های پکیج‌های نصب شده در فرانت‌اند و بک‌اند)
+node_modules/
+**/node_modules/
+
+# Next.js build & cache (فایل‌های خروجی و کش نکست‌جی‌اس)
+frontend/.next/
+frontend/out/
+.next/
+out/
+build/
+
+# Environment variables (فایل‌های حاوی رمز عبور و تنظیمات حساس)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+**/.env
+
+# Playwright & Logs (فایل‌های گزارش و لاگ مرورگر ربات)
+playwright-report/
+test-results/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# OS & Editor files (فایل‌های سیستم‌عامل و ویرایشگر کد)
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+uploads/
+backend/uploads/*.jpg
+backend/uploads/*.png
+backend/uploads/*.jpeg
+backend/uploads/*.gif
+backend/uploads/*.svg
+
