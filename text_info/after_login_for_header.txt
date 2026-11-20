@@ -1,0 +1,8 @@
+نحوه فعال‌سازی حالت لاگین پس از ورود موفق در صفحه /login
+برای اینکه هدر به محض لاگین شدن کاربر (بدون نیاز به رفرش کردن صفحه) دکمه «ورود / ثبت‌نام» را به آیکون کاربر تبدیل کند، در صفحه لاگین پس از دریافت پاسخ موفق از POST /api/login کافی است این ۳ خط را اجرا کنید:
+
+TypeScript
+localStorage.setItem('user', JSON.stringify(response.data)); // ذخیره اطلاعات کاربر
+window.dispatchEvent(new Event('auth-change'));             // اطلاع‌رسانی آنی به هدر
+router.push('/dashboard');
+(برای تست سریع ظاهر دراپ‌داون همین الان، می‌توانید در Console مرورگر دستور localStorage.setItem('user', JSON.stringify({ name: 'حمیدرضا حسینی', mobile: '09123456789' })); window.dispatchEvent(new Event('auth-change')); را اجرا کنید).
