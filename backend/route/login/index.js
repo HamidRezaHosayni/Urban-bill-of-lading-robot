@@ -1,6 +1,5 @@
 import express from 'express';
 import { loginSchema } from './function.js';
-import { findUserByCredentials } from '../../service/userService.js';
 
 const router = express.Router();
 
