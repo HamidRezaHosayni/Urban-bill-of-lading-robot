@@ -1,57 +1,60 @@
 import express from 'express';
 import { loginSchema } from './function.js';
+import { findUserByIdentifier, generateLoginToken } from '../../service/login_service.js';
 
 const router = express.Router();
 
-// مسیر لاگین: POST /api/login
 router.post('/', async (req, res) => {
   try {
-    // ۱. اعتبارسنجی داده‌های ارسالی کاربر با Zod
-    const validationResult = loginSchema.safeParse(req.body);
-
-    if (!validationResult.success) {
-      return res.status(400).json({
-        success: false,
-        message: 'خطا در اعتبارسنجی اطلاعات ورودی',
-        errors: validationResult.error.flatten().fieldErrors,
+    // ۱. اعتبارسنجی داده‌های ورودی با Zod
+    const validation = loginSchema.safeParse(req.body);
+    if (!validation.success) {
+      return res.status(400).json({ 
+        success: false, 
+        message: 'اطلاعات ورودی نامعتبر است', 
+        errors: validation.error.errors 
       });
     }
 
-    const { nationalCode, mobile, password } = validationResult.data;
+    const { identifier, password } = validation.data;
 
-    // ۲. فراخوانی سرویس دیتابیس برای بررسی وجود کاربر
-    const user = await findUserByCredentials({ nationalCode, mobile });
-
+    // ۲. جستجوی کاربر
+    const user = await findUserByIdentifier(identifier);
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'کاربری با این مشخصات یافت نشد یا حساب غیرفعال است.',
-      });
+      return res.status(401).json({ success: false, message: 'کاربری با این مشخصات یافت نشد.' });
     }
 
-    // ۳. بررسی رمز عبور (در مراحل بعدی هش رمز عبور بررسی می‌شود)
-    if (user.password !== password) {
-      return res.status(401).json({
-        success: false,
-        message: 'رمز عبور اشتباه است.',
-      });
+    // ۳. بررسی صحت رمز عبور
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) {
+      return res.status(401).json({ success: false, message: 'رمز عبور اشتباه است.' });
     }
 
-    return res.status(200).json({
+    // ۴. تولید توکن JWT
+    const token = generateLoginToken(user);
+
+    // ۵. تنظیم کوکی HTTP-Only روی مرورگر کاربر (امن‌ترین روش)
+    res.cookie('auth_token', token, {
+      httpOnly: true,          // جلوگیری از دسترسی جاوااسکریپت به کوکی (ضد XSS)
+      secure: process.env.NODE_ENV === 'production', // فقط در HTTPS ارسال شود (در لوکال‌هاست false است)
+      sameSite: 'lax',         // محافظت در برابر حملات CSRF
+      maxAge: 7 * 24 * 60 * 60 * 1000, // ۷ روز به میلی‌ثانیه
+    });
+
+    // ۶. ارسال پاسخ موفقیت (فقط اطلاعات غیرحساس کاربر برای نمایش در UI فرانت‌اند)
+    res.status(200).json({
       success: true,
       message: 'ورود با موفقیت انجام شد.',
-      data: {
-        id: user._id,
-        nationalCode: user.nationalCode,
-        mobile: user.mobile,
-      },
+      user: {
+        firstName: user.firstName,
+        lastName: user.lastName,
+        username: user.username,
+      }
     });
+
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'خطای داخلی سرور در فرآیند لاگین',
-      error: error.message,
-    });
+    console.error('Login Error:', error);
+    res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
   }
 });
 

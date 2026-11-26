@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
 
 // زیرمدل تاریخ خرید و انقضای اشتراک
 const subscriptionPeriodSchema = new mongoose.Schema(
@@ -57,39 +58,52 @@ const userSchema = new mongoose.Schema(
       required: true,
     },
 
-    // نقش کاربر (فعلاً ۲ نقش: superadmin و admin)
+    // نقش کاربر (superadmin یا admin)
     role: {
       type: String,
       enum: ['superadmin', 'admin'],
       default: 'admin',
     },
 
-    // نوع اشتراک کاربر (۳ نوع اشتراک یا null در صورت نداشتن اشتراک)
+    // نوع اشتراک کاربر
     subscription: {
       type: String,
       enum: ['bronze', 'silver', 'gold', null],
       default: null,
     },
 
-    // تاریخ ثبت‌نام کاربر
-    registeredAt: {
-      type: Date,
-      default: Date.now,
-    },
-
-    // تاریخ خرید و تاریخ انقضای اشتراک (تا قبل از خرید اشتراک، مقدار آن null است)
+    // تاریخ خرید و تاریخ انقضای اشتراک
     subscriptionPeriod: {
       type: subscriptionPeriodSchema,
       default: null,
     },
 
-    // وضعیت فعال‌سازی حساب کاربری پس از تایید ایمیل
+    // وضعیت فعال‌سازی حساب کاربری
     isActive: {
       type: Boolean,
       default: false,
     },
   },
-  { timestamps: true }
+  { 
+    timestamps: true // این خط باعث ایجاد خودکار createdAt و updatedAt می‌شود
+  }
 );
 
-export const UserModel = mongoose.model('User', userSchema);
+// هش کردن پسورد قبل از ذخیره در دیتابیس
+userSchema.pre('save', async function (next) {
+  if (!this.isModified('password')) return next();
+  try {
+    const salt = await bcrypt.genSalt(10);
+    this.password = await bcrypt.hash(this.password, salt);
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
+// متد برای مقایسه پسورد هنگام ورود
+userSchema.methods.comparePassword = async function (candidatePassword) {
+  return await bcrypt.compare(candidatePassword, this.password);
+};
+
+export const UserModel = mongoose.models.User || mongoose.model('User', userSchema);

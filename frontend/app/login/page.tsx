@@ -19,6 +19,9 @@ import {
 } from 'lucide-react';
 import { api } from '@/services/api';
 
+import { toast } from 'sonner';
+
+
 const loginValidationSchema = Yup.object({
   identifier: Yup.string()
     .trim()
@@ -42,46 +45,39 @@ export default function LoginPage() {
     },
     validationSchema: loginValidationSchema,
     onSubmit: async (values, { setSubmitting }) => {
-      setServerError(null);
-      setSuccessMessage(null);
-
       try {
         const response = await api.post('/login', {
           identifier: values.identifier.trim(),
           password: values.password,
         });
+        console.log(response);
+        const { user, message } = response.data;
 
-        const { token, data, user, message } = response.data;
-
-        // ذخیره اطلاعات کاربر و توکن برای شناسایی در هدر و سایر صفحات
-        if (token) {
-          localStorage.setItem('token', token);
-        }
-        const userData = user || data;
-        if (userData) {
-          localStorage.setItem('user', JSON.stringify(userData));
+        if (user) {
+          localStorage.setItem('user', JSON.stringify(user));
         }
 
-        // اطلاع‌رسانی آنی به Header برای تبدیل دکمه ورود به آیکون کاربر
         window.dispatchEvent(new Event('auth-change'));
-
-        setSuccessMessage(message || 'ورود با موفقیت انجام شد. در حال انتقال...');
+        
+        // نمایش پیام موفقیت زیبا به جای setSuccessMessage
+        toast.success(message || 'ورود با موفقیت انجام شد.');
+        
         setTimeout(() => {
-          router.push('/dashboard');
+          router.push('/');
         }, 800);
+
       } catch (error) {
+        // نمایش پیام خطا به جای setServerError
         if (axios.isAxiosError(error)) {
-          setServerError(
-            error.response?.data?.message ||
-              'خطا در ارتباط با سرور. لطفاً اطلاعات ورودی را بررسی کنید.'
-          );
+          toast.error(error.response?.data?.message || 'خطا در ارتباط با سرور.');
+          console.log(error);
         } else {
-          setServerError('خطای غیرمنتظره‌ای رخ داد.');
+          toast.error('خطای غیرمنتظره‌ای رخ داد.');
         }
       } finally {
         setSubmitting(false);
       }
-    },
+    }
   });
 
   return (

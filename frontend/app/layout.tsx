@@ -3,6 +3,8 @@ import './globals.css';
 import Header from '@/components/shared/Header';
 import Footer from '@/components/shared/Footer';
 
+import { Toaster } from 'sonner';
+
 export const metadata: Metadata = {
   title: 'دستیار هوشمند بارنامه شهری',
   description: 'سامانه سریع صدور و پیگیری بارنامه شهری',
@@ -38,6 +40,14 @@ export default function RootLayout({
         <Header />
         <main className="flex-1">{children}</main>
         <Footer />
+
+        {/* اضافه کردن Toaster برای نمایش پیام‌ها */}
+        <Toaster 
+          position="top-center" 
+          richColors 
+          theme="system" // به صورت خودکار با تم دارک/لایت سایت هماهنگ می‌شود
+        />
+        
       </body>
     </html>
   );
