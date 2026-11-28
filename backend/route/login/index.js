@@ -46,9 +46,13 @@ router.post('/', async (req, res) => {
       success: true,
       message: 'ورود با موفقیت انجام شد.',
       user: {
+        _id: user._id,
         firstName: user.firstName,
         lastName: user.lastName,
         username: user.username,
+        role: user.role,
+        subscription: user.subscription,
+        isActive: user.isActive
       }
     });
 

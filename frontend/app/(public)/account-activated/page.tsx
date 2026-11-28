@@ -1,5 +1,6 @@
 'use client';
-
+// این فایل برای این هست که زمانی که کابر ثبت نام کرد و حساب خود را تایید کرد یعنی با لینکی که با ایمیل ان ارسال میشود واردشد
+// بعد از تایید هویت این صفحه به ان نمایش داده میشود که حساب شما تایید شده است 
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
