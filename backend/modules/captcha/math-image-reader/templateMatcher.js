@@ -1,8 +1,7 @@
 import sharp from 'sharp';
 import { readFileSync, existsSync } from 'fs';
-import { join } from 'path';
+import { TEMPLATES_FILE } from './paths.js';
 
-const TEMPLATE_FILE = join(process.cwd(), 'templates.json');
 const GLYPH_SIZE = 32;
 
 let templatesCache = null;
@@ -57,9 +56,9 @@ function distance(a, b) {
 
 export function loadTemplates() {
   if (templatesCache) return templatesCache;
-  if (!existsSync(TEMPLATE_FILE)) return null;
+  if (!existsSync(TEMPLATES_FILE)) return null;
 
-  templatesCache = JSON.parse(readFileSync(TEMPLATE_FILE, 'utf8'));
+  templatesCache = JSON.parse(readFileSync(TEMPLATES_FILE, 'utf8'));
   return templatesCache;
 }
 

@@ -1,4 +1,5 @@
 import { createWorker } from 'tesseract.js';
+import { TRAINEDDATA_DIR } from './paths.js';
 
 let worker = null;
 let workerPromise = null;
@@ -7,13 +8,19 @@ let queue = Promise.resolve();
 let closing = false;
 
 const LANGUAGES = 'fas+eng';
-const WHITELIST = '0123456789۰۱۲۴۵۶۸۹٠٢٣٤٥٦٧٨٩+-−';
+const WHITELIST = '0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩+-−';
 
 async function getWorker() {
   if (worker) return worker;
 
   if (!workerPromise) {
-    workerPromise = createWorker(LANGUAGES, 1)
+    workerPromise = createWorker(LANGUAGES, 1, {
+      // ✅ کلیدی: کش traineddata فقط پوشه‌ی کپچا
+      // فایل‌های موجود آنجا دوباره استفاده می‌شوند و هیچ فایلی
+      // در cwd ساخته یا دانلود نمی‌شود
+      cachePath: TRAINEDDATA_DIR,
+      logger: () => {},
+    })
       .then(async instance => {
         await instance.setParameters({
           tessedit_char_whitelist: WHITELIST,

@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import sharp from 'sharp';
+import { CAPTCHA_ROOT } from './math-image-reader/paths.js';
 
-const SAMPLES_DIR = join(process.cwd(), 'samples');
-const BACKUP_DIR = join(process.cwd(), 'samples-backup');
+const SAMPLES_DIR = join(CAPTCHA_ROOT, 'samples');
+const BACKUP_DIR = join(CAPTCHA_ROOT, 'samples-backup');
 
-// ✅ رنگ غالب گوشه‌ها = رنگ پس‌زمینه (سیاه یا سفید)
 function getBackgroundColor(data, width, height) {
   const corners = [
     [0, 0], [width - 1, 0], [0, height - 1], [width - 1, height - 1],
@@ -16,12 +16,11 @@ function getBackgroundColor(data, width, height) {
     sum += data[y * width + x];
   }
 
-  return sum / 4; // میانگین روشنایی گوشه‌ها
+  return sum / 4;
 }
 
-// ✅ پیدا کردن BBox محتوا بر اساس فاصله از رنگ پس‌زمینه
 function findContentBounds(data, width, height, bgLevel) {
-  const THRESHOLD = 40; // فاصله از پس‌زمینه تا "محتوا" حساب شود
+  const THRESHOLD = 40;
 
   let minX = width, minY = height, maxX = -1, maxY = -1;
 
@@ -45,7 +44,6 @@ function findContentBounds(data, width, height, bgLevel) {
 async function cleanImage(filePath) {
   const buffer = readFileSync(filePath);
 
-  // تبدیل به grayscale خام برای تحلیل
   const { data, info } = await sharp(buffer)
     .grayscale()
     .raw()
@@ -67,17 +65,11 @@ async function cleanImage(filePath) {
   const contentWidth = maxX - minX + 1;
   const contentHeight = maxY - minY + 1;
 
-  // ✅ برش محتوا + حاشیه سفید یکدست ۱۵ پیکسلی
   const PADDING = 15;
 
   const cleaned = await sharp(buffer)
     .grayscale()
-    .extract({
-      left: minX,
-      top: minY,
-      width: contentWidth,
-      height: contentHeight,
-    })
+    .extract({ left: minX, top: minY, width: contentWidth, height: contentHeight })
     .extend({
       top: PADDING,
       bottom: PADDING,
@@ -92,8 +84,6 @@ async function cleanImage(filePath) {
 
   console.log(
     `  ✅ ${filePath.split('/').pop()} | پس‌زمینه: ${bgName} | ` +
-    `حاشیه حذف شد: چپ=${minX} راست=${width - 1 - maxX} ` +
-    `بالا=${minY} پایین=${height - 1 - maxY} | ` +
     `ابعاد جدید: ${contentWidth + PADDING * 2}×${contentHeight + PADDING * 2}`
   );
 
@@ -108,21 +98,15 @@ async function main() {
     return;
   }
 
-  // ✅ پشتیبان‌گیری قبل از بازنویسی
   mkdirSync(BACKUP_DIR, { recursive: true });
-  let backupCount = 0;
 
   for (const file of files) {
-    const src = join(SAMPLES_DIR, file);
-    const dst = join(BACKUP_DIR, file);
     try {
-      writeFileSync(dst, readFileSync(src));
-      backupCount++;
+      writeFileSync(join(BACKUP_DIR, file), readFileSync(join(SAMPLES_DIR, file)));
     } catch {}
   }
 
-  console.log(`\n🧹 شروع پاک‌سازی حاشیه‌ها (${files.length} فایل)...`);
-  console.log(`💾 ${backupCount} نسخه پشتیبان در samples-backup/ ذخیره شد\n`);
+  console.log(`\n🧹 پاک‌سازی ${files.length} فایل...`);
 
   let success = 0;
   let failed = 0;
@@ -132,9 +116,7 @@ async function main() {
     ok ? success++ : failed++;
   }
 
-  console.log(`\n🏁 پاک‌سازی کامل شد ✓`);
-  console.log(`   موفق: ${success} | ناموفق: ${failed}`);
-  console.log(`   اگر نتیجه بد بود، نسخه‌های اصلی در samples-backup/ هستند\n`);
+  console.log(`\n🏁 کامل شد | موفق: ${success} | ناموفق: ${failed}`);
 }
 
 await main();

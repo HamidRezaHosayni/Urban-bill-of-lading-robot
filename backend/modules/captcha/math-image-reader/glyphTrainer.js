@@ -1,9 +1,13 @@
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { segmentCharacters } from './charSegmenter.js';
-import { getGlyphVector, loadTemplates, saveTemplates } from './templateMatcher.js';
+import {
+  getGlyphVector,
+  loadTemplates,
+  saveTemplates,
+} from './templateMatcher.js';
+import { TEMPLATES_FILE, CAPTCHA_ROOT, resolveInCaptchaRoot } from './paths.js';
 
-const TEMPLATE_FILE = join(process.cwd(), 'templates.json');
 const MAX_PER_LABEL = 25;
 
 function parseLabel(filename) {
@@ -13,12 +17,16 @@ function parseLabel(filename) {
 }
 
 export async function trainFromSamples(samplesDir) {
-  if (!existsSync(samplesDir)) {
-    console.log(`❌ پوشه یافت نشد: ${samplesDir}`);
+  const dir = samplesDir
+    ? resolveInCaptchaRoot(samplesDir)
+    : join(CAPTCHA_ROOT, 'samples');
+
+  if (!existsSync(dir)) {
+    console.log(`❌ پوشه یافت نشد: ${dir}`);
     return;
   }
 
-  const files = readdirSync(samplesDir).filter(f => /\.png$/i.test(f));
+  const files = readdirSync(dir).filter(f => /\.png$/i.test(f));
   console.log(`📚 ${files.length} نمونه پیدا شد`);
 
   const templates = loadTemplates() || {};
@@ -34,7 +42,7 @@ export async function trainFromSamples(samplesDir) {
       continue;
     }
 
-    const buffer = readFileSync(join(samplesDir, file));
+    const buffer = readFileSync(join(dir, file));
     const segments = await segmentCharacters(buffer);
 
     if (segments.length !== 3) {
@@ -71,7 +79,7 @@ export async function trainFromSamples(samplesDir) {
   }
 
   saveTemplates(templates);
-  writeFileSync(TEMPLATE_FILE, JSON.stringify(templates));
+  writeFileSync(TEMPLATES_FILE, JSON.stringify(templates));
 
   console.log(`\n🏁 آموزش کامل شد | موفق: ${processed} | رد: ${skipped}`);
   console.log('   برچسب‌ها:', Object.keys(templates).map(k => `${k}:${templates[k].length}`).join(' '));

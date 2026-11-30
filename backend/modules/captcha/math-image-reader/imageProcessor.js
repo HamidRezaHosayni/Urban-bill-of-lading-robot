@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
+import { resolveInCaptchaRoot } from './paths.js';
 
 let browserInstance = null;
 let browserPromise = null;
@@ -88,7 +89,6 @@ function isImageBuffer(buffer) {
   return false;
 }
 
-// ✅ تنها تابع ذخیره‌ی تصویر — فقط یک بار در هر فراخوانی صدا زده می‌شود
 async function saveDebugImage(buffer, name, dir, format = 'png') {
   try {
     await mkdir(dir, { recursive: true });
@@ -144,7 +144,6 @@ async function capturePage(url, options = {}) {
         throw createError('IMAGE_TOO_LARGE');
       }
 
-      // ✅ فقط تصویر کامل کپچا (کل عبارت) — یک فایل
       if (options.saveImages) {
         await saveDebugImage(bodyBuffer, 'captcha', options.saveImagesDir, imageFormat);
       }
@@ -198,7 +197,6 @@ async function capturePage(url, options = {}) {
       throw createError('IMAGE_TOO_LARGE');
     }
 
-    // ✅ فقط یک فایل از صفحه
     if (options.saveImages) {
       await saveDebugImage(screenshot, 'captcha', options.saveImagesDir);
     }
@@ -267,6 +265,9 @@ async function preprocessImage(buffer) {
 export async function processImage(url, options = {}) {
   const validUrl = validateUrl(url);
 
+  // ✅ مسیر نسبی حالا نسبت به پوشه‌ی کپچا حل می‌شود، نه cwd
+  const saveImagesDir = resolveInCaptchaRoot(options.saveImagesDir);
+
   const { buffer, source } = await capturePage(validUrl, {
     timeout: options.timeout ?? 20000,
     width: options.width ?? 1920,
@@ -275,7 +276,7 @@ export async function processImage(url, options = {}) {
     selector: options.selector,
     waitAfterLoad: options.waitAfterLoad ?? 500,
     saveImages: options.saveImages ?? false,
-    saveImagesDir: options.saveImagesDir ?? 'debug-images',
+    saveImagesDir,
   });
 
   const processed = await preprocessImage(buffer);
