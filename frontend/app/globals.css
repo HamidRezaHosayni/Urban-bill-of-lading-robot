@@ -29,6 +29,14 @@
   --font-sans: 'Vazirmatn', ui-sans-serif, system-ui, sans-serif;
 }
 
+/* جلوگیری قطعی از اسکرول افقی */
+html,
 body {
-  font-family: var(--font-sans);
+  overflow-x: hidden;
+  max-width: 100vw;
+}
+
+/* جلوگیری از اسکرول body وقتی منوی موبایل باز است */
+body.menu-open {
+  overflow: hidden;
 }
