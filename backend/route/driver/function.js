@@ -1,109 +1,251 @@
 import { z } from 'zod';
 
-// یک نقطه مختصات
+export const toEnglishDigits = (value = '') =>
+  String(value ?? '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+
+const numeric = (length, message) =>
+  z.preprocess((v) => toEnglishDigits(v).trim(), z.string().length(length, message).regex(/^\d+$/, message));
+
+const mobileField = z.preprocess(
+  (v) => toEnglishDigits(v).trim(),
+  z.string().regex(/^09\d{9}$/, 'شماره همراه نامعتبر است')
+);
+
 const coordinateSchema = z.object({
   lat: z.number({ invalid_type_error: 'عرض جغرافیایی باید عدد باشد' }),
   lng: z.number({ invalid_type_error: 'طول جغرافیایی باید عدد باشد' }),
 });
 
-// یک موقعیت (مبدأ یا مقصد) - با آرایه مختصات
 const locationSchema = z.object({
-  address: z.string().trim().min(1, 'آدرس الزامی است'),
+  address: z.string().trim().min(5, 'آدرس را کامل وارد کنید'),
   cityName: z.string().trim().min(1, 'نام شهر الزامی است'),
-  cityId: z.number({ invalid_type_error: 'شناسه شهر باید عدد باشد' }),
-  postalCode: z
-    .string()
-    .trim()
-    .length(10, 'کد پستی باید ۱۰ رقم باشد')
-    .regex(/^\d{10}$/, 'کد پستی فقط عدد است'),
-  coordinates: z
-    .array(coordinateSchema)
-    .min(1, 'حداقل یک نقطه روی نقشه انتخاب کنید'),
+  cityId: z.number({ invalid_type_error: 'شناسه شهر باید عدد باشد' }).int().positive('شناسه شهر نامعتبر است'),
+  postalCode: numeric(10, 'کد پستی باید ۱۰ رقم باشد'),
+  coordinates: z.array(coordinateSchema).min(1, 'حداقل یک نقطه روی نقشه انتخاب کنید'),
 });
 
 const loadItemSchema = z.object({
   ID: z.string().optional().default('1'),
-  ProductId: z.string().min(1, 'شناسه محصول الزامی است'),
-  Wheight: z.string().min(1, 'وزن الزامی است'),
-  PackTypeId: z.string().min(1, 'نوع بسته‌بندی الزامی است'),
+  ProductId: z.string().trim().min(1, 'شناسه محصول الزامی است'),
+  Wheight: z.string().trim().min(1, 'وزن الزامی است'),
+  PackTypeId: z.string().trim().min(1, 'نوع بسته‌بندی الزامی است'),
   Description: z.string().optional().default(''),
   BoxNum: z.string().optional().default('1'),
-  Name: z.string().min(1, 'نام کالا الزامی است'),
+  Name: z.string().trim().min(1, 'نام کالا الزامی است'),
+});
+
+export const barnameDataSchema = z.object({
+  driverFirstName: z.string().trim().min(2, 'نام راننده حداقل ۲ حرف باشد'),
+  driverLastName: z.string().trim().min(2, 'نام خانوادگی راننده حداقل ۲ حرف باشد'),
+  driverMobile: mobileField,
+  driverNationalCode: numeric(10, 'کد ملی راننده باید ۱۰ رقم باشد'),
+
+  senderFirstName: z.string().trim().min(1, 'نام فرستنده الزامی است'),
+  senderLastName: z.string().trim().min(1, 'نام خانوادگی فرستنده الزامی است'),
+  senderMobile: mobileField,
+  senderNationalCode: numeric(10, 'کد ملی فرستنده باید ۱۰ رقم باشد'),
+  senderTelNumber: z.string().trim().min(1, 'تلفن فرستنده الزامی است'),
+  senderPostalCode: numeric(10, 'کد پستی فرستنده باید ۱۰ رقم باشد'),
+
+  receiverFirstName: z.string().trim().min(1, 'نام گیرنده الزامی است'),
+  receiverLastName: z.string().trim().min(1, 'نام خانوادگی گیرنده الزامی است'),
+  receiverMobile: mobileField,
+  receiverNationalCode: numeric(10, 'کد ملی گیرنده باید ۱۰ رقم باشد'),
+  receiverTelNumber: z.string().trim().min(1, 'تلفن گیرنده الزامی است'),
+  receiverPostalCode: numeric(10, 'کد پستی گیرنده باید ۱۰ رقم باشد'),
+
+  source: locationSchema,
+  destination: locationSchema,
+
+  t1: z.string().trim().min(1, 'بخش اول پلاک الزامی است'),
+  t2: z.string().trim().min(1, 'بخش دوم پلاک الزامی است'),
+  t3: z.string().trim().min(1, 'بخش سوم پلاک الزامی است'),
+  t4: z.string().trim().min(1, 'بخش چهارم پلاک الزامی است'),
+  truckId: z.number({ invalid_type_error: 'شناسه کامیون باید عدد باشد' }).int().positive(),
+
+  rent: z.string().trim().regex(/^\d+$/, 'کرایه فقط عدد است'),
+  preRent: z.string().trim().regex(/^\d*$/, 'پیش‌کرایه فقط عدد است').default('0'),
+  postRent: z.string().trim().regex(/^\d+$/, 'پس‌کرایه فقط عدد است'),
+  value: z.string().trim().regex(/^\d+$/, 'ارزش بار فقط عدد است'),
+
+  loadList: z.array(loadItemSchema).min(1, 'حداقل یک کالا باید وارد شود'),
+
+  SendSMS: z.boolean().optional().default(true),
+  IsCompanySender: z.boolean().optional().default(false),
+  IsCompanyReceiver: z.boolean().optional().default(false),
 });
 
 export const driverSchema = z.object({
-  nationalCode: z
-    .string()
-    .trim()
-    .length(10, 'کد ملی راننده باید دقیقاً ۱۰ رقم باشد')
-    .regex(/^\d{10}$/, 'کد ملی فقط باید شامل اعداد باشد'),
+  nationalCode: numeric(10, 'کد ملی راننده باید دقیقاً ۱۰ رقم باشد'),
   password: z.string().min(6, 'رمز عبور باید حداقل ۶ کاراکتر باشد'),
-  barnameData: z.object({
-    senderFirstName: z.string().trim().min(1, 'نام فرستنده الزامی است'),
-    senderLastName: z.string().trim().min(1, 'نام خانوادگی فرستنده الزامی است'),
-    senderMobile: z
-      .string()
-      .trim()
-      .regex(/^09\d{9}$/, 'شماره موبایل فرستنده نامعتبر است'),
-    senderNationalCode: z
-      .string()
-      .trim()
-      .length(10, 'کد ملی فرستنده باید ۱۰ رقم باشد'),
-    senderTelNumber: z.string().trim().min(1, 'تلفن فرستنده الزامی است'),
-    senderPostalCode: z
-      .string()
-      .trim()
-      .length(10, 'کد پستی فرستنده باید ۱۰ رقم باشد'),
-
-    receiverFirstName: z.string().trim().min(1, 'نام گیرنده الزامی است'),
-    receiverLastName: z.string().trim().min(1, 'نام خانوادگی گیرنده الزامی است'),
-    receiverMobile: z
-      .string()
-      .trim()
-      .regex(/^09\d{9}$/, 'شماره موبایل گیرنده نامعتبر است'),
-    receiverNationalCode: z
-      .string()
-      .trim()
-      .length(10, 'کد ملی گیرنده باید ۱۰ رقم باشد'),
-    receiverTelNumber: z.string().trim().min(1, 'تلفن گیرنده الزامی است'),
-    receiverPostalCode: z
-      .string()
-      .trim()
-      .length(10, 'کد پستی گیرنده باید ۱۰ رقم باشد'),
-
-    driverNationalCode: z
-      .string()
-      .trim()
-      .length(10, 'کد ملی راننده در بارنامه باید ۱۰ رقم باشد'),
-
-    source: locationSchema,
-    destination: locationSchema,
-
-    t1: z.string().trim().min(1, 'بخش اول پلاک الزامی است'),
-    t2: z.string().trim().min(1, 'بخش دوم پلاک الزامی است'),
-    t3: z.string().trim().min(1, 'بخش سوم پلاک الزامی است'),
-    t4: z.string().trim().min(1, 'بخش چهارم پلاک الزامی است'),
-    truckId: z.number({ invalid_type_error: 'شناسه کامیون باید عدد باشد' }),
-
-    rent: z.string().trim().min(1, 'کرایه الزامی است'),
-    preRent: z.string().trim().default('0'),
-    postRent: z.string().trim().min(1, 'پس‌کرایه الزامی است'),
-    value: z.string().trim().min(1, 'ارزش بار الزامی است'),
-
-    loadList: z
-      .array(loadItemSchema)
-      .min(1, 'حداقل یک کالا باید وارد شود'),
-  }),
+  barnameData: barnameDataSchema,
 });
 
-export const updateDriverSchema = driverSchema.partial();
+export const updateDriverSchema = z.object({
+  nationalCode: numeric(10, 'کد ملی راننده باید دقیقاً ۱۰ رقم باشد').optional(),
+  password: z.string().min(6, 'رمز عبور باید حداقل ۶ کاراکتر باشد').optional(),
+  barnameData: barnameDataSchema.optional(),
+});
 
-// استخراج مختصات مرکزی از یک آرایه نقاط (برای نمایش در نقشه هنگام edit)
-export const getCenterOfCoordinates = (coords) => {
-  if (!coords || coords.length === 0) return [35.6892, 51.389];
-  const sum = coords.reduce(
-    (acc, c) => ({ lat: acc.lat + c.lat, lng: acc.lng + c.lng }),
-    { lat: 0, lng: 0 }
-  );
-  return [sum.lat / coords.length, sum.lng / coords.length];
+export const STATUS_GROUPS = {
+  processing: ['queued', 'running'],
+  problem: ['failed', 'locked', 'blocked'],
+  unsent: ['pending', 'failed'],
 };
+
+export const driverQuerySchema = z.object({
+  search: z.string().trim().max(80).optional().default(''),
+  status: z
+    .enum([
+      'all', 'pending', 'queued', 'running', 'awaiting_otp',
+      'success', 'failed', 'locked', 'blocked',
+      'processing', 'problem', 'unsent',
+    ])
+    .optional()
+    .default('all'),
+  city: z.string().trim().max(60).optional().default('all'),
+  sort: z.enum(['newest', 'oldest', 'name', 'nationalCode']).optional().default('newest'),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(8),
+});
+
+export const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const buildDriverFilter = (userId, query) => {
+  const filter = { userId };
+
+  if (query.status !== 'all') {
+    const group = STATUS_GROUPS[query.status];
+    filter.botStatus = group ? { $in: group } : query.status;
+  }
+
+  const groups = [];
+
+  if (query.city && query.city !== 'all') {
+    groups.push({
+      $or: [
+        { 'barnameData.source.cityName': query.city },
+        { 'barnameData.destination.cityName': query.city },
+      ],
+    });
+  }
+
+  if (query.search) {
+    const rx = new RegExp(escapeRegex(toEnglishDigits(query.search)), 'i');
+    groups.push({
+      $or: [
+        { nationalCode: rx },
+        { trackingCode: rx },
+        { documentId: rx },
+        { 'barnameData.driverFirstName': rx },
+        { 'barnameData.driverLastName': rx },
+        { 'barnameData.driverMobile': rx },
+        { 'barnameData.driverNationalCode': rx },
+        { 'barnameData.senderFirstName': rx },
+        { 'barnameData.senderLastName': rx },
+        { 'barnameData.receiverFirstName': rx },
+        { 'barnameData.receiverLastName': rx },
+        { 'barnameData.source.cityName': rx },
+        { 'barnameData.destination.cityName': rx },
+        { 'barnameData.t1': rx },
+        { 'barnameData.t2': rx },
+        { 'barnameData.t3': rx },
+        { 'barnameData.t4': rx },
+      ],
+    });
+  }
+
+  if (groups.length === 1) Object.assign(filter, groups[0]);
+  else if (groups.length > 1) filter.$and = groups;
+
+  return filter;
+};
+
+export const buildDriverSort = (sort) => {
+  switch (sort) {
+    case 'oldest': return { createdAt: 1 };
+    case 'name': return { 'barnameData.driverLastName': 1, 'barnameData.driverFirstName': 1 };
+    case 'nationalCode': return { nationalCode: 1 };
+    default: return { createdAt: -1 };
+  }
+};
+
+const parseCoordinates = (jsonValue, lat, lng) => {
+  if (jsonValue) {
+    try {
+      const arr = typeof jsonValue === 'string' ? JSON.parse(jsonValue) : jsonValue;
+      if (Array.isArray(arr) && arr.length) {
+        const points = arr
+          .map((c) => ({ lat: Number(c.lat), lng: Number(c.lng) }))
+          .filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lng));
+        if (points.length) return points;
+      }
+    } catch { /* استفاده از lat/lng */ }
+  }
+  const la = Number(toEnglishDigits(lat));
+  const ln = Number(toEnglishDigits(lng));
+  return Number.isFinite(la) && Number.isFinite(ln) && (la !== 0 || ln !== 0) ? [{ lat: la, lng: ln }] : [];
+};
+
+const parseLoadList = (raw) => {
+  if (!raw) return [];
+  try {
+    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return Array.isArray(arr) ? arr : [];
+  } catch { return []; }
+};
+
+const s = (v) => String(v ?? '').trim();
+const d = (v) => toEnglishDigits(v).replace(/\D/g, '');
+
+export const mapExcelRowToDriver = (row) => ({
+  nationalCode: d(row.nationalCode),
+  password: String(row.password ?? ''),
+  barnameData: {
+    driverFirstName: s(row.driverFirstName),
+    driverLastName: s(row.driverLastName),
+    driverMobile: d(row.driverMobile),
+    driverNationalCode: d(row.driverNationalCode || row.nationalCode),
+
+    senderFirstName: s(row.senderFirstName),
+    senderLastName: s(row.senderLastName),
+    senderMobile: d(row.senderMobile),
+    senderNationalCode: d(row.senderNationalCode),
+    senderTelNumber: d(row.senderTelNumber),
+    senderPostalCode: d(row.senderPostalCode),
+
+    receiverFirstName: s(row.receiverFirstName),
+    receiverLastName: s(row.receiverLastName),
+    receiverMobile: d(row.receiverMobile),
+    receiverNationalCode: d(row.receiverNationalCode),
+    receiverTelNumber: d(row.receiverTelNumber),
+    receiverPostalCode: d(row.receiverPostalCode),
+
+    source: {
+      address: s(row.sourceAddress),
+      cityName: s(row.sourceCityName),
+      cityId: Number(toEnglishDigits(row.sourceCityId)) || 0,
+      postalCode: d(row.sourcePostalCode),
+      coordinates: parseCoordinates(row.sourceCoordinates, row.sourceLatM, row.sourceLonM),
+    },
+    destination: {
+      address: s(row.destinationAddress || row.DestinationAddress),
+      cityName: s(row.destinationCityName || row.DestinationCityName),
+      cityId: Number(toEnglishDigits(row.destinationCityId || row.destCityId)) || 0,
+      postalCode: d(row.destinationPostalCode || row.DestinationPostalCode),
+      coordinates: parseCoordinates(row.destinationCoordinates, row.destLatM, row.destLonM),
+    },
+
+    t1: s(row.t1), t2: s(row.t2), t3: s(row.t3), t4: s(row.t4),
+    truckId: Number(toEnglishDigits(row.truckId)) || 0,
+
+    rent: d(row.rent),
+    preRent: d(row.preRent) || '0',
+    postRent: d(row.postRent),
+    value: d(row.value),
+
+    loadList: parseLoadList(row.loadList),
+  },
+});

@@ -1,17 +1,10 @@
 import mongoose from 'mongoose';
 
-// زیرمدل یک نقطه مختصات
 const coordinateSchema = new mongoose.Schema(
-  {
-    lat: { type: Number, required: true },
-    lng: { type: Number, required: true },
-  },
+  { lat: { type: Number, required: true }, lng: { type: Number, required: true } },
   { _id: false }
 );
 
-// زیرمدل یک موقعیت (مبدأ یا مقصد)
-// coordinates یک آرایه از نقاط است که می‌تواند یک نقطه (Marker)،
-// مستطیل (4 نقطه)، یا چندضلعی (N نقطه) باشد.
 const locationSchema = new mongoose.Schema(
   {
     address: { type: String, required: true, trim: true },
@@ -30,7 +23,6 @@ const locationSchema = new mongoose.Schema(
   { _id: false }
 );
 
-// زیرمدل آیتم کالا
 const loadItemSchema = new mongoose.Schema(
   {
     ID: { type: String, default: '1' },
@@ -44,10 +36,13 @@ const loadItemSchema = new mongoose.Schema(
   { _id: false }
 );
 
-// زیرمدل اطلاعات بارنامه
 const barnameDataSchema = new mongoose.Schema(
   {
-    // فرستنده
+    driverFirstName: { type: String, required: true, trim: true },
+    driverLastName: { type: String, required: true, trim: true },
+    driverMobile: { type: String, required: true, trim: true },
+    driverNationalCode: { type: String, required: true, trim: true },
+
     senderFirstName: { type: String, required: true, trim: true },
     senderLastName: { type: String, required: true, trim: true },
     senderMobile: { type: String, required: true, trim: true },
@@ -55,7 +50,6 @@ const barnameDataSchema = new mongoose.Schema(
     senderTelNumber: { type: String, required: true, trim: true },
     senderPostalCode: { type: String, required: true, trim: true },
 
-    // گیرنده
     receiverFirstName: { type: String, required: true, trim: true },
     receiverLastName: { type: String, required: true, trim: true },
     receiverMobile: { type: String, required: true, trim: true },
@@ -63,79 +57,78 @@ const barnameDataSchema = new mongoose.Schema(
     receiverTelNumber: { type: String, required: true, trim: true },
     receiverPostalCode: { type: String, required: true, trim: true },
 
-    // راننده
-    driverNationalCode: { type: String, required: true, trim: true },
-
-    // مبدأ (آبجکت کامل با مختصات آرایه‌ای)
     source: { type: locationSchema, required: true },
-
-    // مقصد (آبجکت کامل با مختصات آرایه‌ای)
     destination: { type: locationSchema, required: true },
 
-    // پلاک
     t1: { type: String, required: true, trim: true },
     t2: { type: String, required: true, trim: true },
     t3: { type: String, required: true, trim: true },
     t4: { type: String, required: true, trim: true },
     truckId: { type: Number, required: true },
 
-    // مالی
     rent: { type: String, required: true, trim: true },
     preRent: { type: String, default: '0', trim: true },
     postRent: { type: String, required: true, trim: true },
     value: { type: String, required: true, trim: true },
 
-    // کالا
     loadList: { type: [loadItemSchema], default: [] },
+
+    // پرچم‌های سامانه مرکزی
+    SendSMS: { type: Boolean, default: true },
+    IsCompanySender: { type: Boolean, default: false },
+    IsCompanyReceiver: { type: Boolean, default: false },
   },
   { _id: false }
 );
 
-// مدل اصلی راننده
+export const DRIVER_STATUSES = [
+  'pending',
+  'queued',
+  'running',
+  'awaiting_otp',
+  'success',
+  'failed',
+  'locked',
+  'blocked',
+];
+
 const driverSchema = new mongoose.Schema(
   {
-    nationalCode: {
-      type: String,
-      required: true,
-      unique: true,
-      trim: true,
-    },
-    // ⚠️ پسورد به صورت plain ذخیره می‌شود
-    // زیرا ربات Playwright برای لاگین در سامانه barname.utcms.ir
-    // به خودِ پسورد نیاز دارد (نه hash آن).
-    password: {
-      type: String,
-      required: true,
-    },
-    barnameData: {
-      type: barnameDataSchema,
-      default: null,
-    },
-    userId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
-    },
-    isActive: {
-      type: Boolean,
-      default: true,
-    },
-    // وضعیت ربات: pending | running | success | failed
-    botStatus: {
-      type: String,
-      enum: ['pending', 'running', 'success', 'failed'],
-      default: 'pending',
-    },
-    trackingCode: {
-      type: String,
-      default: null,
-    },
+    nationalCode: { type: String, required: true, unique: true, trim: true },
+
+    // رمز خام است؛ ربات برای ورود به barname.utcms.ir به آن نیاز دارد
+    password: { type: String, required: true },
+
+    barnameData: { type: barnameDataSchema, default: null },
+
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    isActive: { type: Boolean, default: true },
+
+    botStatus: { type: String, enum: DRIVER_STATUSES, default: 'pending', index: true },
+
+    // خروجی مرحله اول ربات
+    documentId: { type: String, default: null },
+    otpRequestedAt: { type: Date, default: null },
+    otpExpiresAt: { type: Date, default: null },
+
+    // قفل / مسدودی
+    lockedUntil: { type: Date, default: null },
+    lockReason: { type: String, default: null },
+
+    lastStage: { type: String, default: null },
+    lastError: { type: String, default: null },
+    submissionMode: { type: String, enum: ['auto', 'manual', null], default: null },
+    attemptCount: { type: Number, default: 0 },
+
+    // خروجی مرحله دوم (بعداً)
+    trackingCode: { type: String, default: null },
+    sentAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
 
-// ⚠️ هش کردن پسورد حذف شد.
-// ربات باید پسورد خام را برای لاگین در سامانه دولتی داشته باشد.
+driverSchema.index({ userId: 1, createdAt: -1 });
+driverSchema.index({ userId: 1, botStatus: 1 });
 
 export const DriverModel =
   mongoose.models.Driver || mongoose.model('Driver', driverSchema);
