@@ -18,6 +18,7 @@ import {
   getDriverByIdSafe,
   updateDriverById,
   deleteDriverById,
+  runSubmissionMaintenance,
 } from '../../service/driver_service.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 
@@ -139,6 +140,8 @@ router.post('/batch-import', authMiddleware, uploadExcel, async (req, res) => {
 // ─────────── GET /api/driver ───────────
 router.get('/', authMiddleware, async (req, res) => {
   try {
+    await runSubmissionMaintenance(req.user._id);
+
     const parsed = driverQuerySchema.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ success: false, message: 'پارامترهای فیلتر نامعتبر است' });
 
@@ -151,11 +154,7 @@ router.get('/', authMiddleware, async (req, res) => {
     );
 
     res.json({
-      success: true,
-      items,
-      total,
-      page: q.page,
-      limit: q.limit,
+      success: true, items, total, page: q.page, limit: q.limit,
       pages: Math.max(1, Math.ceil(total / q.limit)),
     });
   } catch (error) {
@@ -167,6 +166,7 @@ router.get('/', authMiddleware, async (req, res) => {
 // ─────────── GET /api/driver/meta ───────────
 router.get('/meta', authMiddleware, async (req, res) => {
   try {
+    await runSubmissionMaintenance(req.user._id);
     const [stats, cities] = await Promise.all([
       getDriverStats(req.user._id),
       getDriverCities(req.user._id),
@@ -181,6 +181,7 @@ router.get('/meta', authMiddleware, async (req, res) => {
 // ─────────── GET /api/driver/:id ───────────
 router.get('/:id', authMiddleware, async (req, res) => {
   try {
+    await runSubmissionMaintenance(req.user._id);
     const driver = await getDriverByIdSafe(req.params.id, req.user._id);
     if (!driver) return res.status(404).json({ success: false, message: 'راننده یافت نشد.' });
     res.json({ success: true, driver });

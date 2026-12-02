@@ -127,6 +127,21 @@ export default function AutoSubmitPanel({
         </div>
       )}
 
+
+        {queue?.pausedUntil && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+          <p className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-200">
+            <AlertTriangle className="h-4 w-4" />
+            سامانه مرکزی پاسخ نمی‌دهد — صف موقتاً متوقف شد
+          </p>
+          <span className="text-[11px] text-amber-700 dark:text-amber-300">
+            از سرگیری خودکار پس از پایان توقف
+          </span>
+        </div>
+      )}
+
+
+
       {Boolean(queue?.alerts?.length) && (
         <div className="space-y-2 border-t border-rose-200 bg-rose-50/70 p-4 dark:border-rose-500/25 dark:bg-rose-500/5">
           <p className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">

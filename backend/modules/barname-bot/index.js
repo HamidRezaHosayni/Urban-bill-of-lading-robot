@@ -1,636 +1,246 @@
 // ============================================================
-// index.js - ماژول اصلی Barname Bot (نسخه اصلاح‌شده)
+// index.js — قوانین واقعی سامانه
 // ============================================================
 
 import { createHttpClient, httpGet, httpPost } from './http-client.js';
 import { solveCaptcha } from './captcha-handler.js';
 import {
-  connectRedis,
-  saveUserRecord,
-  getUserRecord,
-  updateUserRecord,
-  deleteUserRecord,
+  connectRedis, saveUserRecord, getUserRecord, updateUserRecord, deleteUserRecord,
+  getQuota, patchQuota, resetQuotaCounters,
 } from './redis-manager.js';
+import { URLS, TIMINGS, CAPTCHA_TYPE, BASE_URL } from './constants.js';
 import {
-  URLS,
-  TIMINGS,
-  CAPTCHA_TYPE,
-  BASE_URL,
-} from './constants.js';
-import {
-  getPersianDateTime,
-  delay,
-  getRemainingLockMinutes,
-  isOtpExpired,
-  extractFromHtml,
-  extractCaptchaImageUrl,
-  log,
+  getPersianDateTime, delay, humanDelay, isOtpExpired, remainingMinutesUntil,
+  extractFromHtml, extractCaptchaImageUrl, log, withRetry, botError, safeBody,
+  tehranDayInfo, hoursFromNow,
 } from './utils.js';
 
-let redisConnected = false;
-
-async function ensureRedis() {
-  if (!redisConnected) {
-    log('Init', 'در حال اتصال به Redis...', null, 'info');
-    await connectRedis();
-    redisConnected = true;
-    log('Init', 'اتصال به Redis برقرار شد', null, 'success');
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════
-// مدیریت شمارنده اسناد یتیم (Orphan Counter)
-// ═══════════════════════════════════════════════════════════════
-
-const ORPHAN_LIMIT = 2; // حداکثر تعداد اسناد یتیم مجاز
-
-async function getOrphanCount(nationalCode) {
-  try {
-    const { createRequire } = await import('module');
-    const require = createRequire(import.meta.url);
-    const redis = require('redis');
-    const client = redis.createClient({ url: 'redis://localhost:6379' });
-    await client.connect();
-    const key = `barname:orphans:${nationalCode}`;
-    const count = await client.get(key);
-    await client.quit();
-    return count ? parseInt(count) : 0;
-  } catch (error) {
-    log('Orphan', 'خطا در خواندن شمارنده یتیم', error.message, 'warning');
-    return 0;
-  }
-}
-
-async function incrementOrphanCount(nationalCode) {
-  try {
-    const { createRequire } = await import('module');
-    const require = createRequire(import.meta.url);
-    const redis = require('redis');
-    const client = redis.createClient({ url: 'redis://localhost:6379' });
-    await client.connect();
-    const key = `barname:orphans:${nationalCode}`;
-    const newCount = await client.incr(key);
-    await client.expire(key, 86400); // 24 ساعت TTL
-    await client.quit();
-    log('Orphan', `شمارنده یتیم افزایش یافت`, {
-      nationalCode,
-      newCount,
-      limit: ORPHAN_LIMIT,
-    }, 'warning');
-    return newCount;
-  } catch (error) {
-    log('Orphan', 'خطا در افزایش شمارنده یتیم', error.message, 'error');
-    return 0;
-  }
-}
-
-async function resetOrphanCount(nationalCode) {
-  try {
-    const { createRequire } = await import('module');
-    const require = createRequire(import.meta.url);
-    const redis = require('redis');
-    const client = redis.createClient({ url: 'redis://localhost:6379' });
-    await client.connect();
-    const key = `barname:orphans:${nationalCode}`;
-    await client.del(key);
-    await client.quit();
-    log('Orphan', `شمارنده یتیم ریست شد`, { nationalCode }, 'success');
-  } catch (error) {
-    log('Orphan', 'خطا در ریست شمارنده یتیم', error.message, 'error');
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════
-// استخراج کوکی‌ها از CookieJar
-// ═══════════════════════════════════════════════════════════════
+const isInfraStatus = (s) => s === 503 || s === 408 || s === 502 || s === 504;
+const isNetError = (e) => ['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EAI_AGAIN', 'ENOTFOUND', 'ERR_BAD_RESPONSE'].includes(e?.code);
+const shouldRetryAny = (r) => isInfraStatus(r?.status) || isNetError(r) || r?.name === 'Error';
 
 async function extractCookies(client, url = BASE_URL) {
-  let cookiesString = '';
   try {
-    const cookieJar = client.defaults.jar;
-    if (cookieJar && typeof cookieJar.getCookieString === 'function') {
-      cookiesString = await cookieJar.getCookieString(url);
+    const jar = client.defaults.jar;
+    if (!jar) return '';
+    const host = new URL(url).hostname;
+    const all = await jar.getAllCookies();
+    const map = new Map();
+    for (const c of all) {
+      const domain = String(c.domain || '').replace(/^\./, '');
+      if (!domain || host === domain || host.endsWith(`.${domain}`)) map.set(c.key, `${c.key}=${c.value}`);
     }
-  } catch (error) {
-    log('Cookies', 'خطا در استخراج کوکی‌ها', error.message, 'warning');
+    return [...map.values()].join('; ');
+  } catch (e) {
+    log('Cookies', 'خطا در استخراج کوکی', e.message, 'warning');
+    return '';
   }
-  return cookiesString;
 }
 
-// ═══════════════════════════════════════════════════════════════
-// اعتبارسنجی داده‌های ورودی
-// ═══════════════════════════════════════════════════════════════
-
-function validateBarnameData(barnameData) {
-  const requiredFields = [
-    { field: 'senderFirstName', label: 'نام فرستنده' },
-    { field: 'senderLastName', label: 'نام خانوادگی فرستنده' },
-    { field: 'senderMobile', label: 'موبایل فرستنده' },
-    { field: 'senderNationalCode', label: 'کد ملی فرستنده' },
-    { field: 'receiverFirstName', label: 'نام گیرنده' },
-    { field: 'receiverLastName', label: 'نام خانوادگی گیرنده' },
-    { field: 'receiverMobile', label: 'موبایل گیرنده' },
-    { field: 'receiverNationalCode', label: 'کد ملی گیرنده' },
-    { field: 'driverNationalCode', label: 'کد ملی راننده' },
-    { field: 'sourceAddress', label: 'آدرس مبدأ' },
-    { field: 'sourceCityName', label: 'شهر مبدأ' },
-    { field: 'sourceLatM', label: 'عرض جغرافیایی مبدأ' },
-    { field: 'sourceLonM', label: 'طول جغرافیایی مبدأ' },
-    { field: 'DestinationAddress', label: 'آدرس مقصد' },
-    { field: 'DestinationCityName', label: 'شهر مقصد' },
-    { field: 'destLatM', label: 'عرض جغرافیایی مقصد' },
-    { field: 'destLonM', label: 'طول جغرافیایی مقصد' },
-    { field: 't1', label: 'بخش اول پلاک (t1)' },
-    { field: 't2', label: 'بخش دوم پلاک (t2)' },
-    { field: 't3', label: 'بخش سوم پلاک (t3)' },
-    { field: 't4', label: 'بخش چهارم پلاک (t4)' },
-    { field: 'rent', label: 'مبلغ کرایه' },
-    { field: 'value', label: 'ارزش بار' },
-    { field: 'loadList', label: 'لیست کالاها' },
+function validateBarnameData(b) {
+  const required = [
+    ['senderFirstName', 'نام فرستنده'], ['senderLastName', 'نام خانوادگی فرستنده'],
+    ['senderMobile', 'موبایل فرستنده'], ['senderNationalCode', 'کد ملی فرستنده'],
+    ['receiverFirstName', 'نام گیرنده'], ['receiverLastName', 'نام خانوادگی گیرنده'],
+    ['receiverMobile', 'موبایل گیرنده'], ['receiverNationalCode', 'کد ملی گیرنده'],
+    ['driverNationalCode', 'کد ملی راننده'],
+    ['sourceAddress', 'آدرس مبدأ'], ['sourceCityName', 'شهر مبدأ'],
+    ['sourceLatM', 'عرض مبدأ'], ['sourceLonM', 'طول مبدأ'],
+    ['DestinationAddress', 'آدرس مقصد'], ['DestinationCityName', 'شهر مقصد'],
+    ['destLatM', 'عرض مقصد'], ['destLonM', 'طول مقصد'],
+    ['t1', 'پلاک t1'], ['t2', 'پلاک t2'], ['t3', 'پلاک t3'], ['t4', 'پلاک t4'],
+    ['rent', 'کرایه'], ['value', 'ارزش بار'], ['loadList', 'لیست کالاها'],
   ];
-
-  const missingRequired = [];
-
-  for (const { field, label } of requiredFields) {
-    if (barnameData[field] === undefined || barnameData[field] === null || barnameData[field] === '') {
-      missingRequired.push(label);
-    }
+  const missing = [];
+  for (const [f, label] of required) {
+    const v = b[f];
+    if (v === undefined || v === null || v === '') missing.push(label);
   }
-
-  return {
-    valid: missingRequired.length === 0,
-    missingRequired,
-  };
+  if (Array.isArray(b.loadList) && b.loadList.length === 0) missing.push('لیست کالاها (حداقل یک کالا)');
+  return { valid: missing.length === 0, missingRequired: missing };
 }
 
-// ═══════════════════════════════════════════════════════════════
-// فانکشن ۱: ثبت اولیه
-// ═══════════════════════════════════════════════════════════════
+const quotaInfo = (q) => ({
+  otpRequestsToday: q.unfulfilled,
+  otpDailyLimit: TIMINGS.DAILY_OTP_LIMIT,
+  otpWrongCount: q.wrong,
+  quotaResetAt: tehranDayInfo().resetAt.toISOString(),
+});
 
+// ═══════════════════════════════════════════════
+// ثبت اولیه
+// ═══════════════════════════════════════════════
 export async function registerInitial(userData) {
-  log('registerInitial', '═══════════════════════════════════════', null, 'info');
-  log('registerInitial', 'شروع فرآیند ثبت اولیه', null, 'info');
+  let registerPhase = 'idle';
 
   try {
-    await ensureRedis();
-
-    const { nationalCode, password, barnameData } = userData;
-
-    log('registerInitial', 'بررسی ورودی‌ها', {
-      hasNationalCode: !!nationalCode,
-      hasPassword: !!password,
-      hasBarnameData: !!barnameData,
-    }, 'info');
+    await connectRedis();
+    const { nationalCode, password, barnameData } = userData || {};
 
     if (!nationalCode || !password || !barnameData) {
-      log('registerInitial', 'ورودی‌ها ناقص هستند', null, 'error');
-      return {
-        success: false,
-        error: {
-          stage: 'validation',
-          message: 'اطلاعات ورودی ناقص است.',
-        },
-      };
+      return botError('validation', 'اطلاعات ورودی ناقص است.');
+    }
+    const v = validateBarnameData(barnameData);
+    if (!v.valid) {
+      return botError('validation', 'فیلدهای ضروری وجود ندارند:', { missingFields: v.missingRequired });
     }
 
-    // ─────────────────────────────────────────────
-    // اعتبارسنجی فیلدهای بارنامه
-    // ─────────────────────────────────────────────
-    log('registerInitial', 'اعتبارسنجی فیلدهای بارنامه', null, 'info');
-    const validation = validateBarnameData(barnameData);
+    const quota = await getQuota(nationalCode);
 
-    if (!validation.valid) {
-      log('registerInitial', 'فیلدهای ضروری وجود ندارند', {
-        missingFields: validation.missingRequired,
-      }, 'error');
-
-      return {
-        success: false,
-        error: {
-          stage: 'validation',
-          message: 'فیلدهای ضروری زیر وجود ندارند. لطفاً آن‌ها را به barnameData اضافه کنید:',
-          missingFields: validation.missingRequired,
-        },
-      };
+    // ───────── ۱) مسدودی فعال ─────────
+    if (quota.blockedUntil && new Date(quota.blockedUntil) > new Date()) {
+      const hours = Math.ceil((new Date(quota.blockedUntil) - Date.now()) / 3600000);
+      return botError('blocked', `حساب حدود ${hours} ساعت مسدود است.`, {
+        blockedUntil: quota.blockedUntil,
+        blockReason: quota.blockReason,
+        remainingBlockHours: hours,
+        ...quotaInfo(quota),
+      });
     }
 
-    log('registerInitial', 'اعتبارسنجی با موفقیت انجام شد', null, 'success');
+    const record = await getUserRecord(nationalCode);
 
-    // ─────────────────────────────────────────────
-    // مرحله ۱: بررسی وجود کاربر در Redis (منطق اصلاح‌شده)
-    // ─────────────────────────────────────────────
-    log('registerInitial', 'مرحله ۱: بررسی وجود کاربر در Redis', { nationalCode }, 'info');
-    const existingRecord = await getUserRecord(nationalCode);
-
-    if (existingRecord) {
-      log('registerInitial', 'کاربر در Redis یافت شد', {
-        status: existingRecord.status,
-        isLocked: existingRecord.isLocked,
-      }, 'warning');
-
-      const isLocked = existingRecord.isLocked === true || existingRecord.isLocked === 'true';
-      const status = existingRecord.status;
-
-      // حالت ۱: کاربر قفل است (به هر دلیلی)
-      if (isLocked) {
-        const lockedAt = parseInt(existingRecord.lockedAt);
-        const lockDuration = parseInt(existingRecord.lockDuration) || TIMINGS.LOCK_DURATION_MINUTES;
-        const remainingMinutes = getRemainingLockMinutes(lockedAt, lockDuration);
-
-        if (remainingMinutes > 0) {
-          log('registerInitial', `کاربر قفل است - ${remainingMinutes} دقیقه باقی‌مانده`, {
-            lockReason: existingRecord.lockReason,
-          }, 'error');
-          return {
-            success: false,
-            error: {
-              stage: 'locked',
-              message: `کاربر به مدت ${remainingMinutes} دقیقه قفل است.`,
-              remainingLockMinutes: remainingMinutes,
-              lockReason: existingRecord.lockReason,
-            },
-          };
-        } else {
-          // قفل منقضی شده
-          if (status === 'expired_pending') {
-            // ✅ اصلاح ۲: بررسی شمارنده اسناد یتیم
-            const orphanCount = await getOrphanCount(nationalCode);
-            log('registerInitial', 'بررسی شمارنده اسناد یتیم', { orphanCount, limit: ORPHAN_LIMIT }, 'info');
-
-            if (orphanCount >= ORPHAN_LIMIT) {
-              log('registerInitial', 'تعداد اسناد یتیم از حد مجاز بیشتر است', {
-                orphanCount,
-                limit: ORPHAN_LIMIT,
-              }, 'error');
-              return {
-                success: false,
-                error: {
-                  stage: 'orphan_limit',
-                  message: `شما ${orphanCount} سند تأیید نشده دارید. خطر مسدودی حساب! لطفاً ابتدا اسناد قبلی را در سایت بررسی/لغو کنید.`,
-                  orphanCount,
-                  limit: ORPHAN_LIMIT,
-                },
-              };
-            }
-
-            // اجازه ثبت جدید با افزایش شمارنده یتیم
-            log('registerInitial', 'اجازه ثبت جدید با وجود سند یتیم قبلی', { orphanCount }, 'warning');
-            await deleteUserRecord(nationalCode);
-          } else {
-            // قفل‌های دیگر منقضی شده‌اند
-            log('registerInitial', 'قفل منقضی شده - پاک کردن رکورد قدیمی', null, 'warning');
-            await deleteUserRecord(nationalCode);
-          }
-        }
+    // ───────── ۲) قفل کوتاه بعد از ثبت موفق ─────────
+    if (record?.isPostSuccessLocked && record.postSuccessLockUntil) {
+      const mins = remainingMinutesUntil(new Date(record.postSuccessLockUntil).toISOString());
+      if (mins > 0) {
+        return botError('locked', `ثبت قبلی انجام شده؛ ${mins} دقیقه تا درخواست بعدی.`, {
+          remainingLockMinutes: mins,
+          lockedUntil: new Date(record.postSuccessLockUntil).toISOString(),
+          ...quotaInfo(quota),
+        });
       }
-
-      // حالت ۲: کاربر در حال ثبت است (OTP ارسال شده ولی منقضی نشده)
-      if (status === 'pending_otp' && !isLocked) {
-        const otpSentAt = parseInt(existingRecord.otpSentAt);
-        if (otpSentAt && !isOtpExpired(otpSentAt, TIMINGS.OTP_VALIDITY_MINUTES)) {
-          const remainingOtpMinutes = Math.ceil(
-            ((otpSentAt + TIMINGS.OTP_VALIDITY_MINUTES * 60 * 1000) - Date.now()) / 60000
-          );
-          log('registerInitial', `کاربر در حال ثبت است - ${remainingOtpMinutes} دقیقه تا انقضای OTP`, null, 'warning');
-          return {
-            success: false,
-            error: {
-              stage: 'pending_otp',
-              message: `کاربر در حال ثبت است و ${remainingOtpMinutes} دقیقه تا انقضای OTP باقی مانده است.`,
-              remainingOtpMinutes,
-            },
-          };
-        } else {
-          // ✅ اصلاح ۱: OTP منقضی شده - قفل کردن به جای پاک کردن
-          log('registerInitial', 'OTP منقضی شده - قفل کردن کاربر و تغییر وضعیت به expired_pending', null, 'warning');
-
-          await updateUserRecord(nationalCode, {
-            isLocked: true,
-            lockReason: 'otp_expired',
-            lockedAt: String(Date.now()),
-            lockDuration: String(TIMINGS.LOCK_DURATION_MINUTES),
-            status: 'expired_pending',
-          });
-
-          return {
-            success: false,
-            error: {
-              stage: 'otp_expired',
-              message: 'کد OTP منقضی شده است. سند قبلی شما روی سرور در انتظار است. لطفاً ابتدا آن را در سایت بررسی/لغو کنید. کاربر به مدت ۱۵ دقیقه قفل است.',
-              lockDuration: TIMINGS.LOCK_DURATION_MINUTES,
-              suggestion: 'پس از ۱۵ دقیقه می‌توانید دوباره تلاش کنید. اگر شمارنده اسناد یتیم شما به ۲ برسد، حساب شما مسدود خواهد شد.',
-            },
-          };
-        }
-      }
-
-      // حالت ۳: قبلاً تکمیل شده
-      if (status === 'completed') {
-        log('registerInitial', 'کاربر قبلاً بارنامه را ثبت کرده است', null, 'warning');
-        return {
-          success: false,
-          error: {
-            stage: 'already_completed',
-            message: 'این کاربر قبلاً بارنامه خود را ثبت کرده است.',
-          },
-        };
-      }
-    } else {
-      log('registerInitial', 'کاربر جدید - ادامه فرآیند', null, 'success');
+      await deleteUserRecord(nationalCode);
     }
 
-    // ─────────────────────────────────────────────
-    // مرحله ۲: لاگین با Retry Logic
-    // ─────────────────────────────────────────────
-    log('registerInitial', 'مرحله ۲: شروع فرآیند لاگین', null, 'info');
+    // ───────── ۳) کد OTP هنوز معتبر است ─────────
+    if (record?.status === 'pending_otp') {
+      const validity = record.otpValidityMinutes || TIMINGS.OTP_VALIDITY_MINUTES;
 
+      if (!isOtpExpired(record.otpSentAt, validity)) {
+        const remainingOtpMinutes = Math.max(1, Math.ceil(
+          (record.otpSentAt + validity * 60000 - Date.now()) / 60000
+        ));
+        return botError('pending_otp',
+          `کد پیامکی ارسال‌شده هنوز ${remainingOtpMinutes} دقیقه معتبر است. همان کد را وارد کنید.`,
+          { remainingOtpMinutes, documentId: record.documentId, ...quotaInfo(quota) });
+      }
+
+      // کد وارد نشد → یک سهمیه سوخت
+      const unfulfilled = quota.unfulfilled + 1;
+      await patchQuota(nationalCode, { unfulfilled });
+      await deleteUserRecord(nationalCode);
+      log('Quota', `کد وارد نشد — سهمیه ${unfulfilled}/${TIMINGS.DAILY_OTP_LIMIT}`, null, 'warning');
+    }
+
+    // ───────── ۴) سقف ۳ درخواست بی‌پاسخ در روز ─────────
+    const freshQuota = await getQuota(nationalCode);
+    if (freshQuota.unfulfilled >= TIMINGS.DAILY_OTP_LIMIT) {
+      const { resetAt, secondsToReset } = tehranDayInfo();
+      // جلوی درخواست چهارم را می‌گیریم تا سامانه حساب را ۱۰ ساعت مسدود نکند
+      await patchQuota(nationalCode, {
+        blockedUntil: resetAt.toISOString(),
+        blockReason: 'daily_otp_limit',
+      });
+      return botError('daily_otp_limit',
+        `امروز ${freshQuota.unfulfilled} بار کد گرفتید و وارد نکردید. درخواست بعدی حساب را ${TIMINGS.BLOCK_HOURS} ساعت مسدود می‌کند؛ تا فردا صبر کنید.`,
+        {
+          blockedUntil: resetAt.toISOString(),
+          blockReason: 'daily_otp_limit',
+          remainingBlockHours: Math.ceil(secondsToReset / 3600),
+          ...quotaInfo(freshQuota),
+        });
+    }
+
+    // ───────── ۵) صفحه لاگین (۳ تلاش) ─────────
     const client = createHttpClient(false);
 
-    let loginPageResponse;
-    let loginAttempt = 0;
-    const maxRetries = TIMINGS.MAX_RETRIES;
+    const loginPageTry = await withRetry(() => httpGet(client, URLS.LOGIN_PAGE), {
+      attempts: TIMINGS.MAX_RETRIES, base: TIMINGS.RETRY_BASE_MS, cap: TIMINGS.RETRY_CAP_MS,
+      label: 'LoginPage', shouldRetry: shouldRetryAny,
+    });
 
-    while (loginAttempt < maxRetries) {
-      loginAttempt++;
-      log('registerInitial', `تلاش شماره ${loginAttempt} از ${maxRetries} برای دریافت صفحه لاگین`, null, 'info');
-
-      try {
-        loginPageResponse = await httpGet(client, URLS.LOGIN_PAGE);
-
-        if (loginPageResponse.status === 200) {
-          log('registerInitial', 'صفحه لاگین با موفقیت دریافت شد', null, 'success');
-          break;
-        } else if (loginPageResponse.status === 503 || loginPageResponse.status === 408) {
-          log('registerInitial', `خطای ${loginPageResponse.status} - سرور در دسترس نیست`, null, 'warning');
-          if (loginAttempt < maxRetries) {
-            log('registerInitial', `انتظار ${TIMINGS.RETRY_DELAY_MS / 1000} ثانیه قبل از تلاش مجدد...`, null, 'info');
-            await delay(TIMINGS.RETRY_DELAY_MS);
-          } else {
-            log('registerInitial', 'تمام تلاش‌ها برای دریافت صفحه لاگین ناموفق بود', null, 'error');
-            return {
-              success: false,
-              error: {
-                stage: 'login_page',
-                message: `سرور بعد از ${maxRetries} تلاش در دسترس نبود. لطفاً بعداً دوباره تلاش کنید.`,
-                serverResponse: loginPageResponse.data,
-              },
-            };
-          }
-        } else {
-          log('registerInitial', `خطا در دریافت صفحه لاگین - Status: ${loginPageResponse.status}`, null, 'error');
-          return {
-            success: false,
-            error: {
-              stage: 'login_page',
-              message: `خطا در دریافت صفحه لاگین - Status: ${loginPageResponse.status}`,
-              serverResponse: loginPageResponse.data,
-            },
-          };
-        }
-      } catch (error) {
-        log('registerInitial', `خطا در درخواست GET صفحه لاگین: ${error.message}`, null, 'error');
-        if (loginAttempt < maxRetries) {
-          await delay(TIMINGS.RETRY_DELAY_MS);
-        } else {
-          throw error;
-        }
-      }
+    const loginPage = loginPageTry.value;
+    if (!loginPage || loginPage.status !== 200) {
+      return botError('login_page',
+        `دریافت صفحه لاگین ناموفق بود (Status: ${loginPage?.status ?? 'network'}).`,
+        { attempts: loginPageTry.attempts, ...quotaInfo(freshQuota) });
     }
 
-    const loginHtml = loginPageResponse.data;
-    log('registerInitial', 'صفحه لاگین با موفقیت دریافت شد', {
-      htmlLength: typeof loginHtml === 'string' ? loginHtml.length : 'object',
-    }, 'success');
+    const loginHtml = loginPage.data;
+    const loginCsrf = extractFromHtml(loginHtml, 'RequestVerificationToken');
+    const loginCapText = extractFromHtml(loginHtml, 'DNTCaptchaText');
+    const loginCapToken = extractFromHtml(loginHtml, 'DNTCaptchaToken');
+    const loginCapImg = extractCaptchaImageUrl(loginHtml);
 
-    // استخراج توکن‌ها
-    log('registerInitial', 'استخراج توکن‌ها از HTML', null, 'info');
-    const loginCsrfToken = extractFromHtml(loginHtml, 'RequestVerificationToken');
-    const loginCaptchaText = extractFromHtml(loginHtml, 'DNTCaptchaText');
-    const loginCaptchaToken = extractFromHtml(loginHtml, 'DNTCaptchaToken');
-    const loginCaptchaImageUrl = extractCaptchaImageUrl(loginHtml);
-
-    log('registerInitial', 'نتایج استخراج توکن‌ها', {
-      csrfToken: loginCsrfToken ? `${loginCsrfToken.substring(0, 20)}...` : 'NOT_FOUND',
-      captchaText: loginCaptchaText ? `${loginCaptchaText.substring(0, 20)}...` : 'NOT_FOUND',
-      captchaToken: loginCaptchaToken ? `${loginCaptchaToken.substring(0, 20)}...` : 'NOT_FOUND',
-      captchaImageUrl: loginCaptchaImageUrl || 'NOT_FOUND',
-    }, 'info');
-
-    if (!loginCsrfToken || !loginCaptchaText || !loginCaptchaToken || !loginCaptchaImageUrl) {
-      log('registerInitial', 'استخراج توکن‌ها ناموفق بود', {
-        missing: {
-          csrfToken: !loginCsrfToken,
-          captchaText: !loginCaptchaText,
-          captchaToken: !loginCaptchaToken,
-          captchaImageUrl: !loginCaptchaImageUrl,
-        },
-      }, 'error');
-
-      return {
-        success: false,
-        error: {
-          stage: 'login_page',
-          message: 'استخراج توکن‌های صفحه لاگین ناموفق بود.',
-        },
-      };
+    if (!loginCsrf || !loginCapText || !loginCapToken || !loginCapImg) {
+      return botError('login_page', 'استخراج توکن‌های صفحه لاگین ناموفق بود.', { ...quotaInfo(freshQuota) });
     }
 
-    log('registerInitial', 'تمام توکن‌ها با موفقیت استخراج شدند', null, 'success');
+    const solvedLogin = await solveCaptcha(loginCapImg, 'login');
+    await humanDelay(TIMINGS.REQUEST_DELAY_MS, TIMINGS.DELAY_JITTER_MS);
 
-    // حل کپچا
-    log('registerInitial', 'مرحله ۲.۱: حل کپچای لاگین', null, 'info');
-    const solvedLoginCaptcha = await solveCaptcha(loginCaptchaImageUrl, 'login');
-    log('registerInitial', 'کپچای لاگین حل شد', { answer: solvedLoginCaptcha }, 'success');
-
-    await delay(TIMINGS.REQUEST_DELAY_MS);
-
-    // ارسال درخواست لاگین
-    log('registerInitial', 'مرحله ۲.۲: ارسال درخواست POST لاگین', {
-      url: URLS.LOGIN_API,
-      nationalCodeLength: nationalCode.length,
-      hasPassword: !!password,
-    }, 'request');
-
+    // ───────── ۶) POST لاگین (۳ تلاش) ─────────
     const loginPayload = new URLSearchParams({
       NationalCode: nationalCode,
       Password: password,
-      DNTCaptchaText: loginCaptchaText,
-      DNTCaptchaInputText: solvedLoginCaptcha,
-      DNTCaptchaToken: loginCaptchaToken,
-      RequestVerificationToken: loginCsrfToken,
+      DNTCaptchaText: loginCapText,
+      DNTCaptchaInputText: solvedLogin,
+      DNTCaptchaToken: loginCapToken,
+      RequestVerificationToken: loginCsrf,
       CapType: String(CAPTCHA_TYPE),
     });
 
-    log('registerInitial', 'Payload لاگین', {
-      NationalCode: nationalCode,
-      Password: '***',
-      DNTCaptchaText: loginCaptchaText.substring(0, 20) + '...',
-      DNTCaptchaInputText: solvedLoginCaptcha,
-      DNTCaptchaToken: loginCaptchaToken.substring(0, 20) + '...',
-      CapType: CAPTCHA_TYPE,
-    }, 'info');
+    const loginTry = await withRetry(
+      () => httpPost(client, URLS.LOGIN_API, loginPayload.toString(), {
+        RequestVerificationToken: loginCsrf, Referer: URLS.LOGIN_PAGE,
+      }),
+      { attempts: TIMINGS.MAX_RETRIES, label: 'LoginPost', shouldRetry: shouldRetryAny }
+    );
 
-    const loginResponse = await httpPost(client, URLS.LOGIN_API, loginPayload.toString(), {
-      'RequestVerificationToken': loginCsrfToken,
-      'Referer': URLS.LOGIN_PAGE,
+    const loginRes = loginTry.value;
+    if (!loginRes || loginRes.status !== 200) {
+      return botError('login', `لاگین ناموفق بود (Status: ${loginRes?.status ?? 'network'}).`,
+        { attempts: loginTry.attempts, ...quotaInfo(freshQuota) });
+    }
+
+    const loginData = loginRes.data;
+    if (typeof loginData === 'object' && loginData !== null && loginData.success !== true) {
+      return botError('login', loginData.message || 'کد ملی یا رمز عبور اشتباه است.',
+        { retryable: false, ...quotaInfo(freshQuota) });
+    }
+    if (typeof loginData === 'string' && loginData.includes('ورود به سامانه')) {
+      return botError('login', 'کد ملی، رمز عبور یا کپچا اشتباه است.',
+        { retryable: false, ...quotaInfo(freshQuota) });
+    }
+
+    await humanDelay(TIMINGS.REQUEST_DELAY_MS, TIMINGS.DELAY_JITTER_MS);
+
+    // ───────── ۷) صفحه فرم (۳ تلاش) ─────────
+    const formTry = await withRetry(() => httpGet(client, URLS.FORM_PAGE), {
+      attempts: TIMINGS.MAX_RETRIES, label: 'FormPage', shouldRetry: shouldRetryAny,
     });
 
-    log('registerInitial', 'پاسخ لاگین دریافت شد', {
-      status: loginResponse.status,
-      statusText: loginResponse.statusText,
-      contentType: loginResponse.headers['content-type'],
-    }, 'info');
-
-    if (loginResponse.status !== 200) {
-      log('registerInitial', `خطا در لاگین - Status: ${loginResponse.status}`, null, 'error');
-      return {
-        success: false,
-        error: {
-          stage: 'login',
-          message: `لاگین ناموفق بود - Status: ${loginResponse.status}`,
-          serverResponse: loginResponse.data,
-        },
-      };
+    const formPage = formTry.value;
+    if (!formPage || formPage.status !== 200) {
+      return botError('form_page', `دریافت صفحه فرم ناموفق بود (Status: ${formPage?.status ?? 'network'}).`,
+        { attempts: formTry.attempts, ...quotaInfo(freshQuota) });
     }
 
-    const loginData = loginResponse.data;
-    log('registerInitial', 'بررسی محتوای پاسخ لاگین', {
-      dataType: typeof loginData,
-      dataLength: typeof loginData === 'string' ? loginData.length : 'object',
-    }, 'info');
+    const formHtml = formPage.data;
+    const formCsrf = extractFromHtml(formHtml, 'RequestVerificationToken');
+    const formCapText = extractFromHtml(formHtml, 'DNTCaptchaText');
+    const formCapToken = extractFromHtml(formHtml, 'DNTCaptchaToken');
+    const formCapImg = extractCaptchaImageUrl(formHtml);
 
-    // بررسی اینکه آیا لاگین موفق بوده
-    if (typeof loginData === 'object' && loginData !== null) {
-      if (loginData.success === true) {
-        log('registerInitial', 'لاگین با موفقیت انجام شد (JSON)', loginData, 'success');
-      } else {
-        log('registerInitial', 'لاگین ناموفق - سرور JSON خطا برگرداند', loginData, 'error');
-        return {
-          success: false,
-          error: {
-            stage: 'login',
-            message: loginData.message || 'لاگین ناموفق بود',
-            serverResponse: loginData,
-          },
-        };
-      }
-    } else if (typeof loginData === 'string') {
-      if (loginData.includes('ورود به سامانه')) {
-        log('registerInitial', 'لاگین ناموفق - هنوز در صفحه لاگین هستیم', null, 'error');
-        return {
-          success: false,
-          error: {
-            stage: 'login',
-            message: 'لاگین ناموفق بود. کد ملی، رمز عبور یا کپچا اشتباه است.',
-          },
-        };
-      }
-      log('registerInitial', 'لاگین موفق - دریافت صفحه جدید', null, 'success');
+    if (!formCsrf || !formCapText || !formCapToken || !formCapImg) {
+      return botError('form_page', 'استخراج توکن‌های صفحه فرم ناموفق بود.', { ...quotaInfo(freshQuota) });
     }
 
-    await delay(TIMINGS.REQUEST_DELAY_MS);
+    const solvedForm = await solveCaptcha(formCapImg, 'form');
+    await humanDelay(TIMINGS.REQUEST_DELAY_MS, TIMINGS.DELAY_JITTER_MS);
 
-    // ─────────────────────────────────────────────
-    // مرحله ۳: دریافت صفحه فرم با Retry Logic
-    // ─────────────────────────────────────────────
-    log('registerInitial', 'مرحله ۳: دریافت صفحه فرم بارنامه', { url: URLS.FORM_PAGE }, 'info');
-
-    let formPageResponse;
-    let formAttempt = 0;
-
-    while (formAttempt < maxRetries) {
-      formAttempt++;
-      log('registerInitial', `تلاش شماره ${formAttempt} از ${maxRetries} برای دریافت صفحه فرم`, null, 'info');
-
-      try {
-        formPageResponse = await httpGet(client, URLS.FORM_PAGE);
-
-        if (formPageResponse.status === 200) {
-          log('registerInitial', 'صفحه فرم با موفقیت دریافت شد', null, 'success');
-          break;
-        } else if (formPageResponse.status === 503 || formPageResponse.status === 408) {
-          log('registerInitial', `خطای ${formPageResponse.status} - سرور در دسترس نیست`, null, 'warning');
-          if (formAttempt < maxRetries) {
-            log('registerInitial', `انتظار ${TIMINGS.RETRY_DELAY_MS / 1000} ثانیه قبل از تلاش مجدد...`, null, 'info');
-            await delay(TIMINGS.RETRY_DELAY_MS);
-          } else {
-            log('registerInitial', 'تمام تلاش‌ها برای دریافت صفحه فرم ناموفق بود', null, 'error');
-            return {
-              success: false,
-              error: {
-                stage: 'form_page',
-                message: `سرور بعد از ${maxRetries} تلاش در دسترس نبود.`,
-                serverResponse: formPageResponse.data,
-              },
-            };
-          }
-        } else {
-          log('registerInitial', `خطا در دریافت صفحه فرم - Status: ${formPageResponse.status}`, null, 'error');
-          return {
-            success: false,
-            error: {
-              stage: 'form_page',
-              message: `خطا در دریافت صفحه فرم - Status: ${formPageResponse.status}`,
-            },
-          };
-        }
-      } catch (error) {
-        log('registerInitial', `خطا در درخواست GET صفحه فرم: ${error.message}`, null, 'error');
-        if (formAttempt < maxRetries) {
-          await delay(TIMINGS.RETRY_DELAY_MS);
-        } else {
-          throw error;
-        }
-      }
-    }
-
-    const formHtml = formPageResponse.data;
-    log('registerInitial', 'صفحه فرم با موفقیت دریافت شد', {
-      htmlLength: typeof formHtml === 'string' ? formHtml.length : 'object',
-    }, 'success');
-
-    // استخراج توکن‌های فرم
-    log('registerInitial', 'استخراج توکن‌های فرم', null, 'info');
-    const formCsrfToken = extractFromHtml(formHtml, 'RequestVerificationToken');
-    const formCaptchaText = extractFromHtml(formHtml, 'DNTCaptchaText');
-    const formCaptchaToken = extractFromHtml(formHtml, 'DNTCaptchaToken');
-    const formCaptchaImageUrl = extractCaptchaImageUrl(formHtml);
-
-    log('registerInitial', 'نتایج استخراج توکن‌های فرم', {
-      csrfToken: formCsrfToken ? `${formCsrfToken.substring(0, 20)}...` : 'NOT_FOUND',
-      captchaText: formCaptchaText ? `${formCaptchaText.substring(0, 20)}...` : 'NOT_FOUND',
-      captchaToken: formCaptchaToken ? `${formCaptchaToken.substring(0, 20)}...` : 'NOT_FOUND',
-      captchaImageUrl: formCaptchaImageUrl || 'NOT_FOUND',
-    }, 'info');
-
-    if (!formCsrfToken || !formCaptchaText || !formCaptchaToken || !formCaptchaImageUrl) {
-      log('registerInitial', 'استخراج توکن‌های فرم ناموفق بود', null, 'error');
-      return {
-        success: false,
-        error: {
-          stage: 'form_page',
-          message: 'استخراج توکن‌های صفحه فرم ناموفق بود.',
-        },
-      };
-    }
-
-    log('registerInitial', 'تمام توکن‌های فرم استخراج شدند', null, 'success');
-
-    // حل کپچای فرم
-    log('registerInitial', 'مرحله ۳.۱: حل کپچای فرم', null, 'info');
-    const solvedFormCaptcha = await solveCaptcha(formCaptchaImageUrl, 'form');
-    log('registerInitial', 'کپچای فرم حل شد', { answer: solvedFormCaptcha }, 'success');
-
-    await delay(TIMINGS.REQUEST_DELAY_MS);
-
-    // ─────────────────────────────────────────────
-    // مرحله ۴: ساخت Payload
-    // ─────────────────────────────────────────────
-    log('registerInitial', 'مرحله ۴: ساخت Payload ثبت بارنامه', null, 'info');
-
-    const shipmentTime = getPersianDateTime(10);
-    log('registerInitial', 'زمان حمل محاسبه شد', { shipmentTime }, 'info');
-
+    // ───────── ۸) Payload ─────────
     const registerPayload = new URLSearchParams({
       IsDraft: 'false',
       DestinationAddress: barnameData.DestinationAddress || '',
@@ -659,604 +269,246 @@ export async function registerInitial(userData) {
       sourceLonM: String(barnameData.sourceLonM || ''),
       sourceCityName: barnameData.sourceCityName || '',
       sourcePostalCode: barnameData.sourcePostalCode || '',
-      t1: String(barnameData.t1 || ''),
-      t2: String(barnameData.t2 || ''),
-      t3: String(barnameData.t3 || ''),
-      t4: String(barnameData.t4 || ''),
+      t1: String(barnameData.t1 || ''), t2: String(barnameData.t2 || ''),
+      t3: String(barnameData.t3 || ''), t4: String(barnameData.t4 || ''),
       value: String(barnameData.value || '0'),
       SendSMS: barnameData.SendSMS !== false ? 'true' : 'false',
       loadList: typeof barnameData.loadList === 'string'
-        ? barnameData.loadList
-        : JSON.stringify(barnameData.loadList || []),
-      DNTCaptchaText: formCaptchaText,
-      DNTCaptchaInputText: solvedFormCaptcha,
-      DNTCaptchaToken: formCaptchaToken,
+        ? barnameData.loadList : JSON.stringify(barnameData.loadList || []),
+      DNTCaptchaText: formCapText,
+      DNTCaptchaInputText: solvedForm,
+      DNTCaptchaToken: formCapToken,
       capToken: '',
-      SelfDeclaredTimeOfStartShipment: shipmentTime,
-      IsCompanySender: barnameData.IsCompanySender !== undefined ? String(barnameData.IsCompanySender) : 'false',
-      IsCompanyReceiver: barnameData.IsCompanyReceiver !== undefined ? String(barnameData.IsCompanyReceiver) : 'false',
+      SelfDeclaredTimeOfStartShipment: getPersianDateTime(10),
+      IsCompanySender: String(barnameData.IsCompanySender ?? false),
+      IsCompanyReceiver: String(barnameData.IsCompanyReceiver ?? false),
     });
 
-    log('registerInitial', 'Payload ساخته شد', {
-      totalFields: Array.from(registerPayload.entries()).length,
-      shipmentTime,
-      t1: barnameData.t1,
-      t2: barnameData.t2,
-      t3: barnameData.t3,
-      t4: barnameData.t4,
-      sourceCity: barnameData.sourceCityName,
-      destCity: barnameData.DestinationCityName,
-    }, 'info');
+    // ───────── ۹) POST ثبت (۳ تلاش — سایت برای این قفل نمی‌کند) ─────────
+    registerPhase = 'sent';
+    const regTry = await withRetry(
+      () => httpPost(client, URLS.REGISTER_API, registerPayload.toString(), {
+        RequestVerificationToken: formCsrf, Referer: URLS.FORM_PAGE,
+      }),
+      { attempts: TIMINGS.MAX_RETRIES, label: 'RegisterPost', shouldRetry: shouldRetryAny }
+    );
+    registerPhase = 'answered';
 
-    // ─────────────────────────────────────────────
-    // مرحله ۵: ارسال درخواست ثبت با Retry Logic
-    // ─────────────────────────────────────────────
-    log('registerInitial', 'مرحله ۵: ارسال درخواست POST ثبت بارنامه', {
-      url: URLS.REGISTER_API,
-    }, 'request');
+    const regRes = regTry.value;
+    if (!regRes || regRes.status !== 200) {
+      return botError('register',
+        `ثبت بارنامه ناموفق بود (Status: ${regRes?.status ?? 'network'}). می‌توانید دوباره تلاش کنید.`,
+        { attempts: regTry.attempts, ambiguous: !regRes, ...quotaInfo(freshQuota) });
+    }
 
-    let registerResponse;
-    let registerAttempt = 0;
+    let parsed;
+    try {
+      parsed = typeof regRes.data === 'string' ? JSON.parse(regRes.data) : regRes.data;
+    } catch {
+      return botError('register', 'پاسخ سرور قابل تحلیل نیست.', { ...quotaInfo(freshQuota) });
+    }
 
-    while (registerAttempt < maxRetries) {
-      registerAttempt++;
-      log('registerInitial', `تلاش شماره ${registerAttempt} از ${maxRetries} برای ثبت بارنامه`, null, 'info');
+    const inner = parsed?.data;
+    const siteBlocked = /مسدود/.test(`${parsed?.message || ''} ${inner?.resultMessage || ''}`);
 
-      try {
-        registerResponse = await httpPost(client, URLS.REGISTER_API, registerPayload.toString(), {
-          'RequestVerificationToken': formCsrfToken,
-          'Referer': URLS.FORM_PAGE,
+    if (!parsed?.success || !inner || inner.resultCode !== 200) {
+      const message = inner?.resultMessage || parsed?.message || 'ثبت بارنامه ناموفق بود.';
+      if (siteBlocked) {
+        const until = hoursFromNow(TIMINGS.BLOCK_HOURS).toISOString();
+        await patchQuota(nationalCode, { blockedUntil: until, blockReason: 'site_blocked' });
+        return botError('blocked', message, {
+          blockedUntil: until, blockReason: 'site_blocked',
+          remainingBlockHours: TIMINGS.BLOCK_HOURS, ...quotaInfo(freshQuota),
         });
-
-        if (registerResponse.status === 200) {
-          log('registerInitial', 'پاسخ ثبت بارنامه دریافت شد', {
-            status: registerResponse.status,
-            statusText: registerResponse.statusText,
-          }, 'success');
-          break;
-        } else if (registerResponse.status === 503 || registerResponse.status === 408) {
-          log('registerInitial', `خطای ${registerResponse.status} - سرور در دسترس نیست`, null, 'warning');
-          if (registerAttempt < maxRetries) {
-            log('registerInitial', `انتظار ${TIMINGS.RETRY_DELAY_MS / 1000} ثانیه قبل از تلاش مجدد...`, null, 'info');
-            await delay(TIMINGS.RETRY_DELAY_MS);
-          } else {
-            log('registerInitial', 'تمام تلاش‌ها برای ثبت بارنامه ناموفق بود', null, 'error');
-            return {
-              success: false,
-              error: {
-                stage: 'register',
-                message: `سرور بعد از ${maxRetries} تلاش در دسترس نبود.`,
-                serverResponse: registerResponse.data,
-              },
-            };
-          }
-        } else {
-          log('registerInitial', `خطا در ثبت بارنامه - Status: ${registerResponse.status}`, null, 'error');
-          return {
-            success: false,
-            error: {
-              stage: 'register',
-              message: `خطا در ارسال درخواست ثبت بارنامه - Status: ${registerResponse.status}`,
-              serverResponse: registerResponse.data,
-            },
-          };
-        }
-      } catch (error) {
-        log('registerInitial', `خطا در درخواست POST ثبت: ${error.message}`, null, 'error');
-        if (registerAttempt < maxRetries) {
-          await delay(TIMINGS.RETRY_DELAY_MS);
-        } else {
-          throw error;
-        }
       }
+      return botError('register', message, { retryable: false, ...quotaInfo(freshQuota) });
     }
 
-    const registerData = registerResponse.data;
-    let parsedRegister;
-
-    if (typeof registerData === 'string') {
-      try {
-        parsedRegister = JSON.parse(registerData);
-      } catch {
-        log('registerInitial', 'پاسخ سرور JSON معتبر نیست', { data: registerData.substring(0, 200) }, 'error');
-        return {
-          success: false,
-          error: {
-            stage: 'register',
-            message: 'پاسخ سرور قابل تحلیل نیست.',
-            serverResponse: registerData,
-          },
-        };
-      }
-    } else {
-      parsedRegister = registerData;
-    }
-
-    log('registerInitial', 'پاسخ سرور پارس شد', {
-      success: parsedRegister.success,
-      message: parsedRegister.message,
-      resultCode: parsedRegister.data?.resultCode,
-    }, 'info');
-
-    if (!parsedRegister.success) {
-      log('registerInitial', 'ثبت بارنامه ناموفق بود', {
-        message: parsedRegister.message,
-        data: parsedRegister.data,
-      }, 'error');
-
-      // بررسی خطای مسدودی حساب
-      if (parsedRegister.message && parsedRegister.message.includes('مسدود')) {
-        log('registerInitial', '⚠️ حساب کاربری مسدود شده است!', null, 'error');
-      }
-
-      return {
-        success: false,
-        error: {
-          stage: 'register',
-          message: parsedRegister.message || 'ثبت بارنامه ناموفق بود.',
-          serverResponse: parsedRegister,
-        },
-      };
-    }
-
-    const innerData = parsedRegister.data;
-    if (!innerData || innerData.resultCode !== 200) {
-      log('registerInitial', 'resultCode != 200', {
-        resultCode: innerData?.resultCode,
-        resultMessage: innerData?.resultMessage,
-      }, 'error');
-
-      // بررسی خطای مسدودی حساب
-      if (innerData?.resultMessage && innerData.resultMessage.includes('مسدود')) {
-        log('registerInitial', '⚠️ حساب کاربری مسدود شده است!', null, 'error');
-      }
-
-      return {
-        success: false,
-        error: {
-          stage: 'register',
-          message: innerData?.resultMessage || 'خطا در ثبت بارنامه.',
-          serverResponse: parsedRegister,
-        },
-      };
-    }
-
-    log('registerInitial', 'ثبت بارنامه با resultCode 200 موفق بود', null, 'success');
-
-    // ─────────────────────────────────────────────
-    // مرحله ۶: ذخیره در Redis (با کوکی‌های اصلاح‌شده)
-    // ─────────────────────────────────────────────
-    const documentId = innerData.obj?.id;
-    const isOtpNeeded = innerData.obj?.isOtpNeeded;
-
-    log('registerInitial', 'اطلاعات پاسخ', {
-      documentId,
-      isOtpNeeded,
-    }, 'info');
-
+    const documentId = inner.obj?.id;
     if (!documentId) {
-      log('registerInitial', 'documentId دریافت نشد', null, 'error');
-      return {
-        success: false,
-        error: {
-          stage: 'register',
-          message: 'شناسه سند از سرور دریافت نشد.',
-          serverResponse: parsedRegister,
-        },
-      };
+      return botError('register', 'شناسه سند از سرور دریافت نشد.',
+        { ambiguous: true, ...quotaInfo(freshQuota) });
     }
 
-    // ✅ استخراج کوکی‌ها با متد صحیح
-    const cookiesString = await extractCookies(client, BASE_URL);
-
-    log('registerInitial', 'کوکی‌های Session', {
-      cookiesString: cookiesString ? `${cookiesString.substring(0, 50)}...` : 'EMPTY',
-      cookiesLength: cookiesString.length,
-    }, 'info');
-
-    if (!cookiesString) {
-      log('registerInitial', '⚠️ کوکی‌ها خالی هستند - ممکن است verifyOtp کار نکند', null, 'warning');
-    }
-
-    const recordData = {
+    // ───────── ۱۰) ذخیره session ─────────
+    const sessionCookies = await extractCookies(client, BASE_URL);
+    await saveUserRecord(nationalCode, {
       nationalCode,
       mobile: barnameData.senderMobile || barnameData.receiverMobile || '',
       documentId: String(documentId),
-      sessionCookies: cookiesString,
-      formCsrfToken,
+      sessionCookies,
+      formCsrfToken: formCsrf,
       capType: String(CAPTCHA_TYPE),
-      isLocked: false,
-      lockReason: '',
-      lockedAt: '',
-      lockDuration: '',
-      otpSentAt: String(Date.now()),
-      otpValidityMinutes: String(TIMINGS.OTP_VALIDITY_MINUTES),
-      createdAt: String(Date.now()),
+      otpSentAt: Date.now(),
+      otpValidityMinutes: TIMINGS.OTP_VALIDITY_MINUTES,
+      createdAt: Date.now(),
       status: 'pending_otp',
-    };
+      isPostSuccessLocked: false,
+      postSuccessLockUntil: '',
+    });
 
-    log('registerInitial', 'ذخیره رکورد در Redis', {
-      nationalCode,
-      documentId,
-      status: 'pending_otp',
-    }, 'info');
-
-    await saveUserRecord(nationalCode, recordData);
-
-    log('registerInitial', '═══════════════════════════════════════', null, 'info');
-    log('registerInitial', 'فرآیند ثبت اولیه با موفقیت تکمیل شد', {
-      documentId,
-      isOtpNeeded,
-    }, 'success');
+    log('registerInitial', 'ثبت اولیه موفق', { documentId }, 'success');
 
     return {
       success: true,
-      message: 'ثبت اولیه موفقیت‌آمیز بود. پیامک ارسال شد.',
+      message: 'ثبت اولیه موفق بود. پیامک ارسال شد.',
       data: {
         documentId: String(documentId),
-        isOtpNeeded,
+        isOtpNeeded: inner.obj?.isOtpNeeded,
         otpValidityMinutes: TIMINGS.OTP_VALIDITY_MINUTES,
+        ...quotaInfo(freshQuota),
       },
     };
 
   } catch (error) {
-    log('registerInitial', 'خطای غیرمنتظره', {
-      message: error.message,
-      stack: error.stack,
-      code: error.code,
-      response: error.response ? {
-        status: error.response.status,
-        statusText: error.response.statusText,
-        data: typeof error.response.data === 'string' ? error.response.data.substring(0, 500) : error.response.data,
-      } : null,
-    }, 'error');
-
-    return {
-      success: false,
-      error: {
-        stage: 'unexpected',
-        message: `خطای غیرمنتظره: ${error.message}`,
-        details: error.response ? {
-          status: error.response.status,
-          data: typeof error.response.data === 'string' ? error.response.data.substring(0, 500) : error.response.data,
-        } : null,
-      },
-    };
+    log('registerInitial', 'خطای غیرمنتظره', error.message, 'error');
+    return botError('unexpected', `خطای غیرمنتظره: ${error.message}`, {
+      ambiguous: registerPhase === 'sent',
+      details: { code: error.code || null },
+    });
   }
 }
 
-// ═══════════════════════════════════════════════════════════════
-// فانکشن ۲: تأیید OTP
-// ═══════════════════════════════════════════════════════════════
-
+// ═══════════════════════════════════════════════
+// تأیید OTP — قوانین ۵ دقیقه / ۱ خطای بخشیده / ۱۰ ساعت
+// ═══════════════════════════════════════════════
 export async function verifyOtp(otpData) {
-  log('verifyOtp', '═══════════════════════════════════════', null, 'info');
-  log('verifyOtp', 'شروع فرآیند تأیید OTP', null, 'info');
-
   try {
-    await ensureRedis();
+    await connectRedis();
+    const { nationalCode, code } = otpData || {};
+    if (!nationalCode || !code) return botError('validation', 'nationalCode و code الزامی هستند.');
 
-    const { nationalCode, mobile, code } = otpData;
+    const quota = await getQuota(nationalCode);
 
-    log('verifyOtp', 'بررسی ورودی‌ها', {
-      hasNationalCode: !!nationalCode,
-      hasMobile: !!mobile,
-      hasCode: !!code,
-      codeLength: code?.length,
-    }, 'info');
-
-    if (!nationalCode || !code) {
-      log('verifyOtp', 'ورودی‌ها ناقص هستند', null, 'error');
-      return {
-        success: false,
-        error: {
-          stage: 'validation',
-          message: 'nationalCode و code الزامی هستند.',
-        },
-      };
+    if (quota.blockedUntil && new Date(quota.blockedUntil) > new Date()) {
+      const hours = Math.ceil((new Date(quota.blockedUntil) - Date.now()) / 3600000);
+      return botError('blocked', `حساب حدود ${hours} ساعت مسدود است.`, {
+        blockedUntil: quota.blockedUntil, blockReason: quota.blockReason,
+        remainingBlockHours: hours, ...quotaInfo(quota),
+      });
     }
 
-    // ─────────────────────────────────────────────
-    // مرحله ۱: بررسی Redis
-    // ─────────────────────────────────────────────
-    log('verifyOtp', 'مرحله ۱: بررسی وجود کاربر در Redis', { nationalCode }, 'info');
     const record = await getUserRecord(nationalCode);
+    if (!record) return botError('not_found', 'رکوردی یافت نشد. ابتدا درخواست ثبت ارسال کنید.');
 
-    if (!record) {
-      log('verifyOtp', 'کاربر در Redis یافت نشد', null, 'error');
-      return {
-        success: false,
-        error: {
-          stage: 'not_found',
-          message: 'کاربر با این مشخصات در سیستم ثبت نشده است. ابتدا درخواست ثبت ارسال کنید.',
-        },
-      };
-    }
+    const validity = record.otpValidityMinutes || TIMINGS.OTP_VALIDITY_MINUTES;
 
-    log('verifyOtp', 'رکورد کاربر یافت شد', {
-      status: record.status,
-      isLocked: record.isLocked,
-      documentId: record.documentId,
-    }, 'success');
+    // ───────── مهلت ۵ دقیقه ─────────
+    if (isOtpExpired(record.otpSentAt, validity)) {
+      const unfulfilled = quota.unfulfilled + 1;
+      await patchQuota(nationalCode, { unfulfilled });
+      await deleteUserRecord(nationalCode);
 
-    // ─────────────────────────────────────────────
-    // مرحله ۲: بررسی قفل
-    // ─────────────────────────────────────────────
-    log('verifyOtp', 'مرحله ۲: بررسی وضعیت قفل', null, 'info');
-    const isLocked = record.isLocked === true || record.isLocked === 'true';
-
-    if (isLocked) {
-      const lockedAt = parseInt(record.lockedAt);
-      const lockDuration = parseInt(record.lockDuration) || TIMINGS.LOCK_DURATION_MINUTES;
-      const remainingMinutes = getRemainingLockMinutes(lockedAt, lockDuration);
-
-      if (remainingMinutes > 0) {
-        log('verifyOtp', `کاربر قفل است - ${remainingMinutes} دقیقه باقی‌مانده`, {
-          lockReason: record.lockReason,
-        }, 'error');
-        return {
-          success: false,
-          error: {
-            stage: 'locked',
-            message: `کاربر به مدت ${remainingMinutes} دقیقه قفل است.`,
-            remainingLockMinutes: remainingMinutes,
-            lockReason: record.lockReason,
-          },
-        };
-      } else {
-        log('verifyOtp', 'قفل منقضی شده - پاک کردن رکورد', null, 'warning');
-        await deleteUserRecord(nationalCode);
-        return {
-          success: false,
-          error: {
-            stage: 'lock_expired',
-            message: 'قفل کاربر منقضی شده است. لطفاً دوباره درخواست ثبت ارسال کنید.',
-          },
-        };
+      if (unfulfilled >= TIMINGS.DAILY_OTP_LIMIT) {
+        const { resetAt } = tehranDayInfo();
+        await patchQuota(nationalCode, {
+          blockedUntil: resetAt.toISOString(), blockReason: 'daily_otp_limit',
+        });
+        return botError('daily_otp_limit',
+          `کد منقضی شد و امروز ${unfulfilled} بار کد بی‌پاسخ داشتید. تا فردا امکان درخواست نیست.`,
+          { blockedUntil: resetAt.toISOString(), blockReason: 'daily_otp_limit', ...quotaInfo(quota) });
       }
+
+      return botError('otp_expired',
+        `مهلت ۵ دقیقه‌ای کد تمام شد. می‌توانید دوباره درخواست دهید (${unfulfilled}/${TIMINGS.DAILY_OTP_LIMIT}).`,
+        { otpRequestsToday: unfulfilled, otpDailyLimit: TIMINGS.DAILY_OTP_LIMIT });
     }
 
-    log('verifyOtp', 'کاربر قفل نیست - ادامه فرآیند', null, 'success');
-
-    // ─────────────────────────────────────────────
-    // مرحله ۳: بررسی اعتبار OTP
-    // ─────────────────────────────────────────────
-    log('verifyOtp', 'مرحله ۳: بررسی اعتبار OTP', null, 'info');
-    const otpSentAt = parseInt(record.otpSentAt);
-    const otpValidity = parseInt(record.otpValidityMinutes) || TIMINGS.OTP_VALIDITY_MINUTES;
-
-    log('verifyOtp', 'اطلاعات OTP', {
-      otpSentAt: new Date(otpSentAt).toISOString(),
-      otpValidity,
-      isExpired: isOtpExpired(otpSentAt, otpValidity),
-    }, 'info');
-
-    if (isOtpExpired(otpSentAt, otpValidity)) {
-      log('verifyOtp', 'OTP منقضی شده است', null, 'error');
-
-      // ✅ اصلاح ۱: به جای پاک کردن، قفل کردن و تغییر وضعیت
-      await updateUserRecord(nationalCode, {
-        isLocked: true,
-        lockReason: 'otp_expired',
-        lockedAt: String(Date.now()),
-        lockDuration: String(TIMINGS.LOCK_DURATION_MINUTES),
-        status: 'expired_pending',
-      });
-
-      // ✅ اصلاح ۲: افزایش شمارنده یتیم
-      const newOrphanCount = await incrementOrphanCount(nationalCode);
-
-      return {
-        success: false,
-        error: {
-          stage: 'otp_expired',
-          message: 'کد OTP منقضی شده است. کاربر به مدت ۱۵ دقیقه قفل است.',
-          lockDuration: TIMINGS.LOCK_DURATION_MINUTES,
-          orphanCount: newOrphanCount,
-          orphanLimit: ORPHAN_LIMIT,
-          warning: newOrphanCount >= ORPHAN_LIMIT
-            ? '⚠️ تعداد اسناد یتیم شما به حد مجاز رسید. خطر مسدودی حساب!'
-            : `تعداد اسناد یتیم: ${newOrphanCount} از ${ORPHAN_LIMIT}`,
-        },
-      };
-    }
-
-    log('verifyOtp', 'OTP معتبر است - ادامه فرآیند', null, 'success');
-
-    // ─────────────────────────────────────────────
-    // مرحله ۴: ارسال OTP به سرور
-    // ─────────────────────────────────────────────
-    log('verifyOtp', 'مرحله ۴: ایجاد کلاینت HTTP و بازسازی کوکی‌ها', null, 'info');
+    // ───────── ارسال کد ─────────
     const client = createHttpClient(true);
-
     if (record.sessionCookies) {
-      log('verifyOtp', 'بازسازی کوکی‌ها در کلاینت', {
-        cookieCount: record.sessionCookies.split('; ').length,
-      }, 'info');
+      for (const cookie of String(record.sessionCookies).split('; ')) {
+        try { await client.defaults.jar.setCookie(cookie, BASE_URL); }
+        catch (e) { log('verifyOtp', 'خطای کوکی', e.message, 'warning'); }
+      }
+    }
 
-      const cookiePairs = record.sessionCookies.split('; ');
-      for (const cookie of cookiePairs) {
-        try {
-          client.defaults.jar.setCookieSync(cookie, BASE_URL);
-        } catch (e) {
-          log('verifyOtp', 'خطا در تنظیم کوکی', { cookie: cookie.substring(0, 50), error: e.message }, 'warning');
+    const otpRes = await httpPost(client, URLS.OTP_API,
+      new URLSearchParams({ docId: record.documentId, code }).toString(),
+      { RequestVerificationToken: record.formCsrfToken, Referer: URLS.FORM_PAGE });
+
+    if (otpRes.status !== 200) {
+      return botError('otp_expired', `خطا در ارسال کد (Status: ${otpRes.status}).`,
+        { retryable: true, serverResponse: safeBody(otpRes.data) });
+    }
+
+    let parsed;
+    try { parsed = typeof otpRes.data === 'string' ? JSON.parse(otpRes.data) : otpRes.data; }
+    catch { return botError('otp_expired', 'پاسخ سرور قابل تحلیل نیست.', { retryable: true }); }
+
+    // ───────── کد اشتباه ─────────
+    if (!parsed?.success || parsed?.data?.resultCode !== 200) {
+      const wrong = quota.wrong + 1;
+      await patchQuota(nationalCode, { wrong });
+
+      if (wrong > TIMINGS.OTP_WRONG_TOLERANCE) {
+        const until = hoursFromNow(TIMINGS.BLOCK_HOURS).toISOString();
+        await patchQuota(nationalCode, { blockedUntil: until, blockReason: 'otp_wrong_twice' });
+        await deleteUserRecord(nationalCode);
+        return botError('otp_wrong_blocked',
+          `کد برای بار دوم اشتباه وارد شد. حساب ${TIMINGS.BLOCK_HOURS} ساعت مسدود شد.`,
+          { blockedUntil: until, blockReason: 'otp_wrong_twice',
+            remainingBlockHours: TIMINGS.BLOCK_HOURS, otpWrongCount: wrong });
+      }
+
+      const remainingOtpMinutes = Math.max(1, Math.ceil(
+        (record.otpSentAt + validity * 60000 - Date.now()) / 60000
+      ));
+      return botError('otp_wrong',
+        `کد اشتباه بود. یک بار بخشیده شد؛ ${remainingOtpMinutes} دقیقه فرصت دارید کد درست را وارد کنید. دفعه بعد اشتباه = ${TIMINGS.BLOCK_HOURS} ساعت مسدودی.`,
+        {
+          otpWrongCount: wrong, remainingOtpMinutes,
+          documentId: record.documentId, canRetryCode: true,
+          warning: 'در تلاش بعدی حتماً کد درست را وارد کنید.',
+        });
+    }
+
+    // ───────── موفق: کد رهگیری ─────────
+    let trackingCode = '';
+    try {
+      const tr = await httpPost(client, URLS.TRACKING_API,
+        new URLSearchParams({ id: record.documentId }).toString(),
+        { RequestVerificationToken: record.formCsrfToken, Referer: URLS.FORM_PAGE });
+      if (tr.status === 200) {
+        const raw = tr.data;
+        if (typeof raw === 'string') {
+          trackingCode = raw.trim().replace(/^"|"$/g, '');
+          if (trackingCode.startsWith('{') || trackingCode.startsWith('[')) {
+            try {
+              const o = JSON.parse(trackingCode);
+              trackingCode = String(o?.trackingCode ?? o?.data?.obj ?? o?.data ?? '');
+            } catch { /* رشته */ }
+          }
+        } else if (raw && typeof raw === 'object') {
+          trackingCode = String(raw.trackingCode ?? raw.data?.obj ?? raw.data ?? '');
         }
+        if (trackingCode === '[object Object]') trackingCode = '';
       }
+    } catch (e) { log('verifyOtp', 'کد رهگیری دریافت نشد', e.message, 'warning'); }
 
-      log('verifyOtp', 'کوکی‌ها بازسازی شدند', null, 'success');
-    } else {
-      log('verifyOtp', '⚠️ کوکی‌ها در Redis ذخیره نشده بودند', null, 'warning');
-    }
+    await resetQuotaCounters(nationalCode);
 
-    const otpPayload = new URLSearchParams({
-      docId: record.documentId,
-      code: code,
-    });
-
-    log('verifyOtp', 'مرحله ۴.۱: ارسال درخواست POST OTP', {
-      url: URLS.OTP_API,
-      docId: record.documentId,
-      codeLength: code.length,
-    }, 'request');
-
-    const otpResponse = await httpPost(client, URLS.OTP_API, otpPayload.toString(), {
-      'RequestVerificationToken': record.formCsrfToken,
-      'Referer': URLS.FORM_PAGE,
-    });
-
-    log('verifyOtp', 'پاسخ OTP دریافت شد', {
-      status: otpResponse.status,
-      statusText: otpResponse.statusText,
-    }, 'info');
-
-    if (otpResponse.status !== 200) {
-      log('verifyOtp', `خطا در ارسال OTP - Status: ${otpResponse.status}`, null, 'error');
-      return {
-        success: false,
-        error: {
-          stage: 'otp_verification',
-          message: `خطا در ارسال OTP - Status: ${otpResponse.status}`,
-          serverResponse: otpResponse.data,
-        },
-      };
-    }
-
-    const otpDataResponse = otpResponse.data;
-    let parsedOtp;
-
-    if (typeof otpDataResponse === 'string') {
-      try {
-        parsedOtp = JSON.parse(otpDataResponse);
-      } catch {
-        log('verifyOtp', 'پاسخ OTP JSON معتبر نیست', null, 'error');
-        return {
-          success: false,
-          error: {
-            stage: 'otp_verification',
-            message: 'پاسخ سرور قابل تحلیل نیست.',
-            serverResponse: otpDataResponse,
-          },
-        };
-      }
-    } else {
-      parsedOtp = otpDataResponse;
-    }
-
-    log('verifyOtp', 'پاسخ OTP پارس شد', {
-      success: parsedOtp.success,
-      resultCode: parsedOtp.data?.resultCode,
-      resultMessage: parsedOtp.data?.resultMessage,
-    }, 'info');
-
-    if (!parsedOtp.success || parsedOtp.data?.resultCode !== 200) {
-      log('verifyOtp', 'OTP اشتباه است - قفل کردن کاربر', {
-        resultCode: parsedOtp.data?.resultCode,
-        resultMessage: parsedOtp.data?.resultMessage,
-      }, 'error');
-
-      await updateUserRecord(nationalCode, {
-        isLocked: true,
-        lockReason: 'otp_wrong',
-        lockedAt: String(Date.now()),
-        lockDuration: String(TIMINGS.LOCK_DURATION_MINUTES),
-        status: 'otp_wrong_locked',
-      });
-
-      return {
-        success: false,
-        error: {
-          stage: 'otp_wrong',
-          message: parsedOtp.data?.resultMessage || 'کد OTP اشتباه است.',
-          lockDuration: TIMINGS.LOCK_DURATION_MINUTES,
-          serverResponse: parsedOtp,
-        },
-      };
-    }
-
-    log('verifyOtp', 'OTP با موفقیت تأیید شد', null, 'success');
-
-    // ─────────────────────────────────────────────
-    // مرحله ۵: دریافت کد رهگیری
-    // ─────────────────────────────────────────────
-    log('verifyOtp', 'مرحله ۵: دریافت کد رهگیری', {
-      url: URLS.TRACKING_API,
-      documentId: record.documentId,
-    }, 'request');
-
-    const trackingPayload = new URLSearchParams({
-      id: record.documentId,
-    });
-
-    const trackingResponse = await httpPost(client, URLS.TRACKING_API, trackingPayload.toString(), {
-      'RequestVerificationToken': record.formCsrfToken,
-      'Referer': URLS.FORM_PAGE,
-    });
-
-    log('verifyOtp', 'پاسخ کد رهگیری دریافت شد', {
-      status: trackingResponse.status,
-      data: trackingResponse.data,
-    }, 'info');
-
-    const trackingCode = trackingResponse.data;
-
-    // ─────────────────────────────────────────────
-    // مرحله ۶: به‌روزرسانی Redis و ریست شمارنده یتیم
-    // ─────────────────────────────────────────────
-    log('verifyOtp', 'مرحله ۶: به‌روزرسانی رکورد در Redis', {
-      status: 'otp_correct_locked',
-      lockDuration: TIMINGS.LOCK_DURATION_MINUTES,
-    }, 'info');
-
+    const lockMs = TIMINGS.POST_SUCCESS_LOCK_MINUTES * 60000;
     await updateUserRecord(nationalCode, {
-      isLocked: true,
-      lockReason: 'otp_correct',
-      lockedAt: String(Date.now()),
-      lockDuration: String(TIMINGS.LOCK_DURATION_MINUTES),
-      status: 'otp_correct_locked',
-      trackingCode: String(trackingCode || ''),
-    });
-
-    // ✅ ریست شمارنده یتیم چون OTP موفق بود
-    await resetOrphanCount(nationalCode);
-
-    log('verifyOtp', '═══════════════════════════════════════', null, 'info');
-    log('verifyOtp', 'فرآیند تأیید OTP با موفقیت تکمیل شد', {
-      documentId: record.documentId,
+      status: 'completed',
       trackingCode,
-    }, 'success');
+      isPostSuccessLocked: lockMs > 0,
+      postSuccessLockUntil: lockMs > 0 ? Date.now() + lockMs : '',
+    });
 
     return {
       success: true,
-      message: 'بارنامه با موفقیت ثبت نهایی شد.',
+      message: trackingCode ? 'بارنامه ثبت نهایی شد.' : 'بارنامه ثبت شد؛ کد رهگیری بعداً خوانده شود.',
       data: {
-        documentId: record.documentId,
-        trackingCode: String(trackingCode || ''),
-        lockDuration: TIMINGS.LOCK_DURATION_MINUTES,
+        documentId: record.documentId, trackingCode,
+        trackingPending: !trackingCode,
+        postSuccessLockMinutes: TIMINGS.POST_SUCCESS_LOCK_MINUTES,
       },
     };
 
   } catch (error) {
-    log('verifyOtp', 'خطای غیرمنتظره', {
-      message: error.message,
-      stack: error.stack,
-      code: error.code,
-      response: error.response ? {
-        status: error.response.status,
-        data: typeof error.response.data === 'string' ? error.response.data.substring(0, 500) : error.response.data,
-      } : null,
-    }, 'error');
-
-    return {
-      success: false,
-      error: {
-        stage: 'unexpected',
-        message: `خطای غیرمنتظره: ${error.message}`,
-        details: error.response ? {
-          status: error.response.status,
-          data: typeof error.response.data === 'string' ? error.response.data.substring(0, 500) : error.response.data,
-        } : null,
-      },
-    };
+    log('verifyOtp', 'خطای غیرمنتظره', error.message, 'error');
+    return botError('unexpected', `خطای غیرمنتظره: ${error.message}`);
   }
 }
 

@@ -1,7 +1,3 @@
-// ============================================================
-// constants.js - آدرس‌ها و ثابت‌ها
-// ============================================================
-
 export const BASE_URL = 'https://barname.utcms.ir';
 
 export const URLS = {
@@ -16,15 +12,29 @@ export const URLS = {
 
 export const REDIS_KEYS = {
   USER_PREFIX: 'barname:user:',
+  QUOTA_PREFIX: 'barname:quota:',
 };
 
 export const TIMINGS = {
   OTP_VALIDITY_MINUTES: 5,
-  LOCK_DURATION_MINUTES: 15,
+
+  // قوانین واقعی سامانه
+  DAILY_OTP_LIMIT: 3,          // ۳ درخواست بی‌پاسخ در روز
+  OTP_WRONG_TOLERANCE: 1,      // یک بار اشتباه بخشیده می‌شود
+  BLOCK_HOURS: 10,             // مسدودی ۱۰ ساعته
+  POST_SUCCESS_LOCK_MINUTES: Number(process.env.BOT_POST_SUCCESS_LOCK ?? 15),
+
   RECORD_TTL_SECONDS: 1800,
-  REQUEST_DELAY_MS: 2000,
-  MAX_RETRIES: 3,
-  RETRY_DELAY_MS: 5000,
+
+  REQUEST_DELAY_MS: 700,
+  DELAY_JITTER_MS: 400,
+
+  MAX_RETRIES: 3,              // حداکثر ۳ تلاش برای هر مرحله
+  RETRY_BASE_MS: 1000,
+  RETRY_CAP_MS: 4000,
+
+  HTTP_TIMEOUT_MS: 30000,
+  CAPTCHA_TIMEOUT_MS: 25000,
 };
 
 export const CAPTCHA_TYPE = 1;
@@ -44,7 +54,7 @@ export const DEFAULT_HEADERS = {
 };
 
 export const AJAX_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  'User-Agent': DEFAULT_HEADERS['User-Agent'],
   'Accept': 'application/json, text/javascript, */*; q=0.01',
   'Accept-Language': 'fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7',
   'Accept-Encoding': 'gzip, deflate, br',

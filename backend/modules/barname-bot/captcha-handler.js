@@ -1,58 +1,40 @@
 // ============================================================
-// captcha-handler.js - حل کپچا با mathImageReader
+// captcha-handler.js
 // ============================================================
 
 import mathImageReader from '../captcha/math-image-reader/index.js';
-import { BASE_URL } from './constants.js';
+import { BASE_URL, TIMINGS } from './constants.js';
 import { log } from './utils.js';
 
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} بعد از ${ms}ms پاسخ نداد`)), ms);
+    }),
+  ]);
+}
+
 export async function solveCaptcha(captchaRelativeUrl, stage = 'unknown') {
-  if (!captchaRelativeUrl) {
-    log('Captcha', 'آدرس تصویر کپچا معتبر نیست', null, 'error');
-    throw new Error('آدرس تصویر کپچا معتبر نیست.');
-  }
+  if (!captchaRelativeUrl) throw new Error('آدرس تصویر کپچا معتبر نیست.');
 
   const fullUrl = captchaRelativeUrl.startsWith('http')
     ? captchaRelativeUrl
     : `${BASE_URL}${captchaRelativeUrl}`;
 
-  log('Captcha', `در حال حل کپچا برای مرحله: ${stage}`, fullUrl, 'captcha');
+  log('Captcha', `حل کپچا برای ${stage}`, fullUrl, 'captcha');
 
-  try {
-    const result = await mathImageReader({
-      url: fullUrl,
-      saveImages: false,
-      saveImagesDir: 'debug-images',
-    });
+  const result = await withTimeout(
+    mathImageReader({ url: fullUrl, saveImages: false, saveImagesDir: 'debug-images' }),
+    TIMINGS.CAPTCHA_TIMEOUT_MS,
+    'ماژول کپچا'
+  );
 
-    log('Captcha', 'پاسخ ماژول کپچا دریافت شد', {
-      success: result?.success,
-      result: result?.result,
-      expression: result?.expression,
-      error: result?.error,
-    }, 'info');
-
-    // بررسی اینکه آیا کپچا واقعاً حل شده است
-    // اگر result.result برابر null باشد، یعنی کپچا حل نشده
-    if (!result || result.success === false || result.result === null || result.result === undefined) {
-      log('Captcha', `کپچا حل نشد - خطا: ${result?.error || 'نامشخص'}`, {
-        expression: result?.expression,
-        error: result?.error,
-      }, 'error');
-      throw new Error(`کپچا حل نشد: ${result?.error || 'نامشخص'}`);
-    }
-
-    // فقط متن کپچا را برگردان (نه کل آبجکت)
-    const captchaText = result.result;
-    log('Captcha', `کپچا با موفقیت حل شد: "${captchaText}"`, null, 'success');
-    return captchaText;
-
-  } catch (error) {
-    // اگر خطا از throw بالا آمده باشد، همان را propagate کن
-    if (error.message.includes('کپچا حل نشد')) {
-      throw error;
-    }
-    log('Captcha', `خطا در حل کپچا`, error.message, 'error');
-    throw new Error(`حل کپچا ناموفق بود: ${error.message}`);
+  if (!result || result.success === false || result.result === null || result.result === undefined) {
+    throw new Error(`کپچا حل نشد: ${result?.error || 'نامشخص'}`);
   }
+
+  log('Captcha', `کپچا حل شد: "${result.result}"`, null, 'success');
+  return result.result;
 }

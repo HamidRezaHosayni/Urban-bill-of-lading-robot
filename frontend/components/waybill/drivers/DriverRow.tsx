@@ -7,9 +7,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Driver } from '../types';
-import { cn, driverFullName, faDate, faDateTime, formatMoney, initials, plateParts, totalWeight } from '../utils';
 import DriverStatusBadge, { STATUS_META } from './DriverStatusBadge';
+import { cn, driverFullName, faDate, faDateTime, formatMoney, initials, msLeft, plateParts, totalWeight } from '../utils';
 import { TimeLeft } from '../submission/SubmissionStatusCard';
+import { useNow } from '../submission/useNow';
 
 function PlateChip({ driver }: { driver: Driver }) {
   const plate = plateParts(driver.barnameData);
@@ -50,6 +51,43 @@ function DetailBlock({ title, children }: { title: string; children: React.React
   );
 }
 
+function SubmissionNote({ driver }: { driver: Driver }) {
+  const otpActive = driver.botStatus === 'awaiting_otp' && msLeft(driver.otpExpiresAt) > 0;
+  const lockActive = msLeft(driver.lockedUntil) > 0;
+
+  if (driver.botStatus === 'blocked') {
+    return (
+      <div className="flex items-center gap-2 border-t border-rose-200/60 bg-rose-50/70 px-4 py-2 text-[11px] text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/5 dark:text-rose-300">
+        {driver.lockReason === 'daily_otp_limit' ? 'سقف ۳ درخواست کد امروز پر شد' : 'حساب مسدود است'}
+        {lockActive && <><span>—</span><TimeLeft iso={driver.lockedUntil} className="font-bold" /></>}
+      </div>
+    );
+  }
+  if (driver.otpWrongCount > 0 && otpActive) {
+    return (
+      <div className="border-t border-rose-200/60 bg-rose-50/70 px-4 py-2 text-[11px] leading-5 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/5 dark:text-rose-300">
+        یک بار کد اشتباه وارد شده — بار دوم اشتباه = ۱۰ ساعت مسدودی.
+      </div>
+    );
+  }
+  if (driver.otpRequestsToday > 0) {
+    return (
+      <div className="border-t border-slate-200/60 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-600 dark:border-white/5 dark:bg-slate-950/40 dark:text-slate-400">
+        درخواست کد امروز: <b className="tabular-nums">{driver.otpRequestsToday}</b> از {driver.otpDailyLimit}
+      </div>
+    );
+  }
+  if (driver.botStatus === 'failed' && driver.lastWarning) {
+    return (
+      <div className="border-t border-amber-200/60 bg-amber-50/70 px-4 py-2 text-[11px] leading-5 text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/5 dark:text-amber-300">
+        {driver.lastWarning}
+      </div>
+    );
+  }
+  return null;
+}
+
+
 export default function DriverRow({
   driver, index, onEdit, onDelete, onSend,
 }: {
@@ -64,7 +102,19 @@ export default function DriverRow({
   const b = driver.barnameData;
   const meta = STATUS_META[driver.botStatus] ?? STATUS_META.pending;
 
-  const sendDisabled = ['queued', 'running', 'awaiting_otp', 'success', 'blocked'].includes(driver.botStatus);
+
+  const timed = ['awaiting_otp', 'locked', 'blocked'].includes(driver.botStatus);
+  useNow(1000, timed);
+
+  const otpActive = driver.botStatus === 'awaiting_otp' && msLeft(driver.otpExpiresAt) > 0;
+  const lockActive = msLeft(driver.lockedUntil) > 0;
+  const quotaFull = driver.otpRequestsToday >= driver.otpDailyLimit;
+
+  const sendDisabled =
+    ['queued', 'running', 'success', 'blocked'].includes(driver.botStatus) ||
+    otpActive || lockActive || quotaFull;
+
+
 
   const copyValue = async (value: string) => {
     try {
@@ -124,7 +174,7 @@ export default function DriverRow({
             </button>
 
             <button type="button" onClick={() => onSend(driver)} disabled={sendDisabled}
-              title={sendDisabled ? 'ارسال برای این وضعیت مجاز نیست' : 'بازبینی و ارسال تکی بارنامه'} aria-label="ارسال تکی بارنامه"
+              title={sendDisabled ? 'در این وضعیت امکان ارسال نیست' : 'بازبینی و ارسال تکی بارنامه'}
               className="cursor-pointer rounded-lg border border-cyan-200 bg-cyan-50 p-2 text-cyan-600 transition-all hover:-translate-y-0.5 hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 dark:border-cyan-500/30 dark:bg-cyan-500/10 dark:text-cyan-300">
               <Send className="h-4 w-4" />
             </button>
@@ -160,12 +210,16 @@ export default function DriverRow({
         </div>
       )}
 
-      {driver.botStatus === 'locked' && (
+
+            {driver.botStatus === 'locked' && lockActive && (
         <div className="flex items-center gap-2 border-t border-amber-200/60 bg-amber-50/70 px-4 py-2 text-[11px] text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/5 dark:text-amber-300">
-          قفل موقت حساب — زمان باقی‌مانده:
+          حساب توسط سامانه قفل است —
           <TimeLeft iso={driver.lockedUntil} className="font-bold" />
+          <span className="mr-auto text-[10px] opacity-80">پس از پایان، ارسال آزاد می‌شود</span>
         </div>
       )}
+
+      <SubmissionNote driver={driver} />
 
       {driver.trackingCode && (
         <div className="flex items-center gap-2 border-t border-emerald-200/60 bg-emerald-50/70 px-4 py-2 dark:border-emerald-500/20 dark:bg-emerald-500/5">

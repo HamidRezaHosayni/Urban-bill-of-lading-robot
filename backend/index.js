@@ -4,6 +4,8 @@ import dotenv from 'dotenv';
 import cookieParser from 'cookie-parser'; // اضافه شده برای مدیریت کوکی
 import mainRouter from './route/index.js';
 import { connectDB } from './model/db.js';
+import { startMaintenanceSweeper } from './service/submission_queue.js';
+
 
 dotenv.config();
 
@@ -28,6 +30,9 @@ app.use('/api', mainRouter);
 
 // اتصال به دیتابیس و اجرای سرور
 connectDB().then(() => {
+   // آزادسازی خودکار تایمر OTP و قفل‌های ۱۵ دقیقه‌ای
+  startMaintenanceSweeper(20000);
+
   app.listen(PORT, () => {
     console.log(`server is runing ${process.env.BACKEND_URL}`);
   });

@@ -1,134 +1,108 @@
 import mongoose from 'mongoose';
 
 const coordinateSchema = new mongoose.Schema(
-  { lat: { type: Number, required: true }, lng: { type: Number, required: true } },
-  { _id: false }
+  { lat: { type: Number, required: true }, lng: { type: Number, required: true } }, { _id: false }
 );
 
-const locationSchema = new mongoose.Schema(
-  {
-    address: { type: String, required: true, trim: true },
-    cityName: { type: String, required: true, trim: true },
-    cityId: { type: Number, required: true },
-    postalCode: { type: String, required: true, trim: true },
-    coordinates: {
-      type: [coordinateSchema],
-      default: [],
-      validate: {
-        validator: (arr) => Array.isArray(arr) && arr.length >= 1,
-        message: 'حداقل یک نقطه مختصات باید انتخاب شود',
-      },
-    },
+const locationSchema = new mongoose.Schema({
+  address: { type: String, required: true, trim: true },
+  cityName: { type: String, required: true, trim: true },
+  cityId: { type: Number, required: true },
+  postalCode: { type: String, required: true, trim: true },
+  coordinates: {
+    type: [coordinateSchema], default: [],
+    validate: { validator: (a) => Array.isArray(a) && a.length >= 1, message: 'حداقل یک نقطه لازم است' },
   },
-  { _id: false }
-);
+}, { _id: false });
 
-const loadItemSchema = new mongoose.Schema(
-  {
-    ID: { type: String, default: '1' },
-    ProductId: { type: String, required: true },
-    Wheight: { type: String, required: true },
-    PackTypeId: { type: String, required: true },
-    Description: { type: String, default: '' },
-    BoxNum: { type: String, default: '1' },
-    Name: { type: String, required: true },
-  },
-  { _id: false }
-);
+const loadItemSchema = new mongoose.Schema({
+  ID: { type: String, default: '1' },
+  ProductId: { type: String, required: true },
+  Wheight: { type: String, required: true },
+  PackTypeId: { type: String, required: true },
+  Description: { type: String, default: '' },
+  BoxNum: { type: String, default: '1' },
+  Name: { type: String, required: true },
+}, { _id: false });
 
-const barnameDataSchema = new mongoose.Schema(
-  {
-    driverFirstName: { type: String, required: true, trim: true },
-    driverLastName: { type: String, required: true, trim: true },
-    driverMobile: { type: String, required: true, trim: true },
-    driverNationalCode: { type: String, required: true, trim: true },
+const barnameDataSchema = new mongoose.Schema({
+  driverFirstName: { type: String, required: true, trim: true },
+  driverLastName: { type: String, required: true, trim: true },
+  driverMobile: { type: String, required: true, trim: true },
+  driverNationalCode: { type: String, required: true, trim: true },
 
-    senderFirstName: { type: String, required: true, trim: true },
-    senderLastName: { type: String, required: true, trim: true },
-    senderMobile: { type: String, required: true, trim: true },
-    senderNationalCode: { type: String, required: true, trim: true },
-    senderTelNumber: { type: String, required: true, trim: true },
-    senderPostalCode: { type: String, required: true, trim: true },
+  senderFirstName: { type: String, required: true, trim: true },
+  senderLastName: { type: String, required: true, trim: true },
+  senderMobile: { type: String, required: true, trim: true },
+  senderNationalCode: { type: String, required: true, trim: true },
+  senderTelNumber: { type: String, required: true, trim: true },
+  senderPostalCode: { type: String, required: true, trim: true },
 
-    receiverFirstName: { type: String, required: true, trim: true },
-    receiverLastName: { type: String, required: true, trim: true },
-    receiverMobile: { type: String, required: true, trim: true },
-    receiverNationalCode: { type: String, required: true, trim: true },
-    receiverTelNumber: { type: String, required: true, trim: true },
-    receiverPostalCode: { type: String, required: true, trim: true },
+  receiverFirstName: { type: String, required: true, trim: true },
+  receiverLastName: { type: String, required: true, trim: true },
+  receiverMobile: { type: String, required: true, trim: true },
+  receiverNationalCode: { type: String, required: true, trim: true },
+  receiverTelNumber: { type: String, required: true, trim: true },
+  receiverPostalCode: { type: String, required: true, trim: true },
 
-    source: { type: locationSchema, required: true },
-    destination: { type: locationSchema, required: true },
+  source: { type: locationSchema, required: true },
+  destination: { type: locationSchema, required: true },
 
-    t1: { type: String, required: true, trim: true },
-    t2: { type: String, required: true, trim: true },
-    t3: { type: String, required: true, trim: true },
-    t4: { type: String, required: true, trim: true },
-    truckId: { type: Number, required: true },
+  t1: { type: String, required: true, trim: true },
+  t2: { type: String, required: true, trim: true },
+  t3: { type: String, required: true, trim: true },
+  t4: { type: String, required: true, trim: true },
+  truckId: { type: Number, required: true },
 
-    rent: { type: String, required: true, trim: true },
-    preRent: { type: String, default: '0', trim: true },
-    postRent: { type: String, required: true, trim: true },
-    value: { type: String, required: true, trim: true },
+  rent: { type: String, required: true, trim: true },
+  preRent: { type: String, default: '0', trim: true },
+  postRent: { type: String, required: true, trim: true },
+  value: { type: String, required: true, trim: true },
 
-    loadList: { type: [loadItemSchema], default: [] },
-
-    // پرچم‌های سامانه مرکزی
-    SendSMS: { type: Boolean, default: true },
-    IsCompanySender: { type: Boolean, default: false },
-    IsCompanyReceiver: { type: Boolean, default: false },
-  },
-  { _id: false }
-);
+  loadList: { type: [loadItemSchema], default: [] },
+  SendSMS: { type: Boolean, default: true },
+  IsCompanySender: { type: Boolean, default: false },
+  IsCompanyReceiver: { type: Boolean, default: false },
+}, { _id: false });
 
 export const DRIVER_STATUSES = [
-  'pending',
-  'queued',
-  'running',
-  'awaiting_otp',
-  'success',
-  'failed',
-  'locked',
-  'blocked',
+  'pending', 'queued', 'running', 'awaiting_otp', 'success', 'failed', 'locked', 'blocked',
 ];
 
-const driverSchema = new mongoose.Schema(
-  {
-    nationalCode: { type: String, required: true, unique: true, trim: true },
+const driverSchema = new mongoose.Schema({
+  nationalCode: { type: String, required: true, unique: true, trim: true },
+  password: { type: String, required: true },
+  barnameData: { type: barnameDataSchema, default: null },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  isActive: { type: Boolean, default: true },
 
-    // رمز خام است؛ ربات برای ورود به barname.utcms.ir به آن نیاز دارد
-    password: { type: String, required: true },
+  botStatus: { type: String, enum: DRIVER_STATUSES, default: 'pending', index: true },
 
-    barnameData: { type: barnameDataSchema, default: null },
+  documentId: { type: String, default: null },
+  otpRequestedAt: { type: Date, default: null },
+  otpExpiresAt: { type: Date, default: null },
 
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    isActive: { type: Boolean, default: true },
+  lockedUntil: { type: Date, default: null },
+  lockReason: { type: String, default: null },
 
-    botStatus: { type: String, enum: DRIVER_STATUSES, default: 'pending', index: true },
+  lastStage: { type: String, default: null },
+  lastError: { type: String, default: null },
+  lastWarning: { type: String, default: null },
+  submissionMode: { type: String, enum: ['auto', 'manual', null], default: null },
+  attemptCount: { type: Number, default: 0 },
+  lastAttemptAt: { type: Date, default: null },
 
-    // خروجی مرحله اول ربات
-    documentId: { type: String, default: null },
-    otpRequestedAt: { type: Date, default: null },
-    otpExpiresAt: { type: Date, default: null },
+  // سهمیه OTP
+  otpRequestsToday: { type: Number, default: 0 },
+  otpDailyLimit: { type: Number, default: 3 },
+  otpWrongCount: { type: Number, default: 0 },
+  quotaResetAt: { type: Date, default: null },
 
-    // قفل / مسدودی
-    lockedUntil: { type: Date, default: null },
-    lockReason: { type: String, default: null },
-
-    lastStage: { type: String, default: null },
-    lastError: { type: String, default: null },
-    submissionMode: { type: String, enum: ['auto', 'manual', null], default: null },
-    attemptCount: { type: Number, default: 0 },
-
-    // خروجی مرحله دوم (بعداً)
-    trackingCode: { type: String, default: null },
-    sentAt: { type: Date, default: null },
-  },
-  { timestamps: true }
-);
+  trackingCode: { type: String, default: null },
+  sentAt: { type: Date, default: null },
+}, { timestamps: true });
 
 driverSchema.index({ userId: 1, createdAt: -1 });
 driverSchema.index({ userId: 1, botStatus: 1 });
 
-export const DriverModel =
-  mongoose.models.Driver || mongoose.model('Driver', driverSchema);
+export const DriverModel = mongoose.models.Driver || mongoose.model('Driver', driverSchema);

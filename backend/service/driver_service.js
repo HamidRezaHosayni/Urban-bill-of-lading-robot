@@ -1,15 +1,12 @@
 import mongoose from 'mongoose';
 import { DriverModel } from '../model/driverModel.js';
 
-export const createDriver = async (driverData, userId) => {
-  const driver = new DriverModel({ ...driverData, userId });
-  return await driver.save();
-};
+export const createDriver = async (data, userId) => await new DriverModel({ ...data, userId }).save();
 
 export const findDriverByNationalCode = async (nationalCode, excludeId = null) => {
-  const filter = { nationalCode };
-  if (excludeId) filter._id = { $ne: excludeId };
-  return await DriverModel.findOne(filter);
+  const f = { nationalCode };
+  if (excludeId) f._id = { $ne: excludeId };
+  return await DriverModel.findOne(f);
 };
 
 export const getDriversPage = async (filter, sort, page, limit) => {
@@ -25,20 +22,12 @@ export const getDriverStats = async (userId) => {
     { $match: { userId: new mongoose.Types.ObjectId(String(userId)) } },
     { $group: { _id: '$botStatus', count: { $sum: 1 } } },
   ]);
-
-  const stats = {
-    total: 0, pending: 0, queued: 0, running: 0,
-    awaiting_otp: 0, success: 0, failed: 0, locked: 0, blocked: 0,
-  };
-  rows.forEach((r) => {
-    if (r._id && stats[r._id] !== undefined) stats[r._id] = r.count;
-    stats.total += r.count;
-  });
-
-  stats.processing = stats.queued + stats.running;
-  stats.problem = stats.failed + stats.locked + stats.blocked;
-  stats.unsent = stats.pending + stats.failed;
-  return stats;
+  const s = { total: 0, pending: 0, queued: 0, running: 0, awaiting_otp: 0, success: 0, failed: 0, locked: 0, blocked: 0 };
+  rows.forEach((r) => { if (r._id && s[r._id] !== undefined) s[r._id] = r.count; s.total += r.count; });
+  s.processing = s.queued + s.running;
+  s.problem = s.failed + s.locked + s.blocked;
+  s.unsent = s.pending + s.failed;
+  return s;
 };
 
 export const getDriverCities = async (userId) => {
@@ -49,38 +38,75 @@ export const getDriverCities = async (userId) => {
   return [...new Set([...a, ...b])].filter(Boolean).sort((x, y) => x.localeCompare(y, 'fa'));
 };
 
-export const getDriverByIdSafe = async (driverId, userId) =>
-  await DriverModel.findOne({ _id: driverId, userId }).select('-password').lean();
+export const getDriverByIdSafe = async (id, userId) =>
+  await DriverModel.findOne({ _id: id, userId }).select('-password').lean();
 
-// با رمز — فقط برای مصرف داخلی ربات
-export const getDriverById = async (driverId, userId) =>
-  await DriverModel.findOne({ _id: driverId, userId });
+export const getDriverById = async (id, userId) => await DriverModel.findOne({ _id: id, userId });
 
-export const updateDriverById = async (driverId, userId, updateData) =>
-  await DriverModel.findOneAndUpdate(
-    { _id: driverId, userId },
-    { $set: updateData },
-    { new: true, runValidators: true }
-  ).select('-password');
+export const updateDriverById = async (id, userId, data) =>
+  await DriverModel.findOneAndUpdate({ _id: id, userId }, { $set: data },
+    { returnDocument: 'after', runValidators: true }).select('-password');
 
-export const deleteDriverById = async (driverId, userId) =>
-  await DriverModel.findOneAndDelete({ _id: driverId, userId });
+export const deleteDriverById = async (id, userId) =>
+  await DriverModel.findOneAndDelete({ _id: id, userId });
 
-// ───────── صف ارسال ─────────
+// ═══════════ آزادسازی خودکار ═══════════
+
+export const expireOtpWindows = async (userId = null) => {
+  const f = { botStatus: 'awaiting_otp', otpExpiresAt: { $ne: null, $lte: new Date() } };
+  if (userId) f.userId = userId;
+  const r = await DriverModel.updateMany(f, {
+    $set: {
+      botStatus: 'pending', lastStage: 'otp_window_elapsed',
+      lastError: 'مهلت کد تمام شد. می‌توانید دوباره درخواست دهید.',
+      otpRequestedAt: null, otpExpiresAt: null,
+    },
+  });
+  return r.modifiedCount ?? 0;
+};
+
+export const releaseExpiredLocks = async (userId = null) => {
+  const f = { botStatus: { $in: ['locked', 'blocked'] }, lockedUntil: { $ne: null, $lte: new Date() } };
+  if (userId) f.userId = userId;
+  const r = await DriverModel.updateMany(f, {
+    $set: {
+      botStatus: 'pending', lastStage: 'lock_released', lastError: null,
+      lockedUntil: null, lockReason: null,
+    },
+  });
+  return r.modifiedCount ?? 0;
+};
+
+export const resetDailyQuota = async (userId = null) => {
+  const f = { quotaResetAt: { $ne: null, $lte: new Date() } };
+  if (userId) f.userId = userId;
+  const r = await DriverModel.updateMany(f, {
+    $set: { otpRequestsToday: 0, otpWrongCount: 0, quotaResetAt: null },
+  });
+  return r.modifiedCount ?? 0;
+};
+
+export const runSubmissionMaintenance = async (userId = null) => {
+  const [otpReleased, locksReleased, quotaReset] = await Promise.all([
+    expireOtpWindows(userId), releaseExpiredLocks(userId), resetDailyQuota(userId),
+  ]);
+  return { otpReleased, locksReleased, quotaReset };
+};
+
+// ═══════════ صف ═══════════
 
 export const getEligibleDrivers = async (userId, { includeFailed = true, driverIds = null } = {}) => {
-  const statuses = includeFailed ? ['pending', 'failed'] : ['pending'];
-  const filter = {
+  const now = new Date();
+  const f = {
     userId,
-    botStatus: { $in: statuses },
-    $or: [{ lockedUntil: null }, { lockedUntil: { $lte: new Date() } }],
+    botStatus: { $in: includeFailed ? ['pending', 'failed'] : ['pending'] },
+    $or: [{ lockedUntil: null }, { lockedUntil: { $lte: now } }],
+    $expr: { $lt: ['$otpRequestsToday', '$otpDailyLimit'] },
   };
-  if (driverIds?.length) filter._id = { $in: driverIds };
-
-  return await DriverModel.find(filter)
+  if (driverIds?.length) f._id = { $in: driverIds };
+  return await DriverModel.find(f)
     .select('_id nationalCode barnameData.driverFirstName barnameData.driverLastName')
-    .sort({ createdAt: 1 })
-    .lean();
+    .sort({ createdAt: 1 }).lean();
 };
 
 export const markDriversQueued = async (userId, ids) =>
@@ -90,36 +116,19 @@ export const markDriversQueued = async (userId, ids) =>
   );
 
 export const markDriversPending = async (userId, ids) =>
-  await DriverModel.updateMany(
-    { _id: { $in: ids }, userId, botStatus: 'queued' },
-    { $set: { botStatus: 'pending' } }
-  );
+  await DriverModel.updateMany({ _id: { $in: ids }, userId, botStatus: 'queued' },
+    { $set: { botStatus: 'pending' } });
 
 export const releaseStaleDrivers = async (userId) =>
-  await DriverModel.updateMany(
-    { userId, botStatus: { $in: ['queued', 'running'] } },
-    { $set: { botStatus: 'pending', lastError: 'ارسال ناتمام ماند. دوباره تلاش کنید.' } }
-  );
+  await DriverModel.updateMany({ userId, botStatus: { $in: ['queued', 'running'] } },
+    { $set: { botStatus: 'pending', lastError: 'ارسال ناتمام ماند.' } });
 
-export const applySubmissionPatch = async (driverId, patch) =>
-  await DriverModel.findByIdAndUpdate(
-    driverId,
-    { $set: patch, $inc: { attemptCount: 1 } },
-    { new: true }
-  ).select('-password');
+export const applySubmissionPatch = async (driverId, patch) => {
+  const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+  return await DriverModel.findByIdAndUpdate(driverId, { $set: clean, $inc: { attemptCount: 1 } },
+    { returnDocument: 'after' }).select('-password');
+};
 
 export const setDriverStatus = async (driverId, botStatus, extra = {}) =>
-  await DriverModel.findByIdAndUpdate(driverId, { $set: { botStatus, ...extra } }, { new: true })
-    .select('-password');
-
-export const updateBotStatus = async (driverId, status, trackingCode = null, lastError = null) =>
-  await DriverModel.findByIdAndUpdate(
-    driverId,
-    {
-      botStatus: status,
-      trackingCode,
-      lastError,
-      sentAt: status === 'success' ? new Date() : null,
-    },
-    { new: true }
-  );
+  await DriverModel.findByIdAndUpdate(driverId, { $set: { botStatus, ...extra } },
+    { returnDocument: 'after' }).select('-password');

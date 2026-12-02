@@ -8,11 +8,8 @@ export type SortKey = 'newest' | 'oldest' | 'name' | 'nationalCode';
 export interface Coordinate { lat: number; lng: number }
 
 export interface DriverLocation {
-  address: string;
-  cityName: string;
-  cityId: number;
-  postalCode: string;
-  coordinates: Coordinate[];
+  address: string; cityName: string; cityId: number;
+  postalCode: string; coordinates: Coordinate[];
 }
 
 export interface LoadItem {
@@ -38,15 +35,26 @@ export interface Driver {
   nationalCode: string;
   barnameData: BarnameData;
   botStatus: BotStatus;
+
   documentId: string | null;
   otpRequestedAt: string | null;
   otpExpiresAt: string | null;
+
   lockedUntil: string | null;
   lockReason: string | null;
+
   lastStage: string | null;
   lastError: string | null;
+  lastWarning: string | null;
   submissionMode: 'auto' | 'manual' | null;
   attemptCount: number;
+  lastAttemptAt: string | null;
+
+  otpRequestsToday: number;
+  otpDailyLimit: number;
+  otpWrongCount: number;
+  quotaResetAt: string | null;
+
   trackingCode: string | null;
   sentAt: string | null;
   isActive: boolean;
@@ -61,21 +69,13 @@ export interface DriverStats {
 }
 
 export interface DriverFormValues extends Omit<BarnameData, 'truckId'> {
-  nationalCode: string;
-  password: string;
-  truckId: number | string;
+  nationalCode: string; password: string; truckId: number | string;
 }
 
 export interface QueueResult {
-  driverId: string;
-  name: string;
-  ok: boolean;
-  status: string;
-  stage?: string | null;
-  message: string;
-  hint?: string | null;
-  documentId?: string | null;
-  at: string;
+  driverId: string; name: string; ok: boolean; status: string;
+  stage?: string | null; message: string; hint?: string | null;
+  documentId?: string | null; at: string;
 }
 
 export interface QueueAlert {
@@ -84,16 +84,11 @@ export interface QueueAlert {
 }
 
 export interface QueueState {
-  running: boolean;
-  auto: boolean;
-  stopRequested: boolean;
-  gapSeconds: number;
-  plannedTotal: number;
-  itemsLeft: number;
-  current: { driverId: string; name: string; startedAt: string } | null;
-  startedAt: string | null;
-  finishedAt: string | null;
+  running: boolean; auto: boolean; stopRequested: boolean;
+  gapSeconds: number; plannedTotal: number; itemsLeft: number;
+  current: { driverId: string | null; name: string; startedAt: string } | null;
+  startedAt: string | null; finishedAt: string | null;
   stats: { total: number; done: number; success: number; awaiting: number; failed: number; skipped: number };
-  results: QueueResult[];
-  alerts: QueueAlert[];
+  results: QueueResult[]; alerts: QueueAlert[];
+  infraFailStreak: number; pausedUntil: string | null;
 }
