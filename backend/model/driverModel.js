@@ -94,7 +94,7 @@ const driverSchema = new mongoose.Schema({
 
   // سهمیه OTP
   otpRequestsToday: { type: Number, default: 0 },
-  otpDailyLimit: { type: Number, default: 3 },
+  otpDailyLimit: { type: Number, default: 2 },
   otpWrongCount: { type: Number, default: 0 },
   quotaResetAt: { type: Date, default: null },
 

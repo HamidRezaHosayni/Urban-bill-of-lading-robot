@@ -13,7 +13,7 @@ export const logsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional().default(30),
 });
 
-export const DAILY_OTP_LIMIT = 3;
+export const DAILY_OTP_LIMIT = 2;
 export const CIRCUIT_THRESHOLD = 3;
 export const CIRCUIT_PAUSE_MS = 2 * 60 * 1000;
 

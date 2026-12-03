@@ -19,7 +19,7 @@ export const TIMINGS = {
   OTP_VALIDITY_MINUTES: 5,
 
   // قوانین واقعی سامانه
-  DAILY_OTP_LIMIT: 3,          // ۳ درخواست بی‌پاسخ در روز
+  DAILY_OTP_LIMIT: 2,          // ۳ درخواست بی‌پاسخ در روز
   OTP_WRONG_TOLERANCE: 1,      // یک بار اشتباه بخشیده می‌شود
   BLOCK_HOURS: 10,             // مسدودی ۱۰ ساعته
   POST_SUCCESS_LOCK_MINUTES: Number(process.env.BOT_POST_SUCCESS_LOCK ?? 15),

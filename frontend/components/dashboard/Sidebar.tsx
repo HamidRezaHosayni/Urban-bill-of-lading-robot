@@ -15,6 +15,7 @@ import {
   Truck,
   ShieldCheck,
 } from 'lucide-react';
+import { History } from 'lucide-react';
 import type { User } from '@/app/(dashboard)/dashboard/layout';
 
 interface MenuItem {
@@ -27,7 +28,7 @@ interface MenuItem {
 const menuItems: MenuItem[] = [
   { label: 'داشبورد اصلی', href: '/dashboard', icon: LayoutDashboard, allowedRoles: ['admin', 'user'] },
   { label: 'ثبت بارنامه جدید', href: '/dashboard/waybill/new', icon: FilePlus, allowedRoles: ['admin', 'user'] },
-  { label: 'لیست بارنامه‌های من', href: '/dashboard/waybill/list', icon: List, allowedRoles: ['admin', 'user'] },
+  { label:  'تاریخچه اسناد حمل', href: '/dashboard/history', icon: History, allowedRoles: ['admin', 'user'] },
   { label: 'مدیریت کاربران', href: '/dashboard/users', icon: Users, allowedRoles: ['admin'] },
   { label: 'تنظیمات سیستم', href: '/dashboard/settings', icon: Settings, allowedRoles: ['admin'] },
 ];

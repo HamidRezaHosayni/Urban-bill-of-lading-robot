@@ -79,7 +79,7 @@ const loop = async (q) => {
         else if (driver.botStatus === 'awaiting_otp') skip('کد پیامکی هنوز معتبر است.');
         else if (driver.otpRequestsToday >= driver.otpDailyLimit) {
           await setDriverStatus(driver._id, 'blocked', { lockReason: 'daily_otp_limit' });
-          skip('سقف ۳ درخواست کد امروز پر شده.', 'blocked');
+          skip('سقف ۲ درخواست کد امروز پر شده.', 'blocked');
         }
         else if (q.blockedAccounts.includes(driver.nationalCode)) skip('حساب مسدود است.', 'blocked');
         else if (driver.lockedUntil && new Date(driver.lockedUntil) > new Date()) {

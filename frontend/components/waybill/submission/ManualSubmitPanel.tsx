@@ -200,7 +200,7 @@ export default function ManualSubmitPanel({
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600 dark:border-white/10 dark:bg-slate-950/50 dark:text-slate-300">
           {driver.botStatus === 'success' ? 'بارنامه ثبت نهایی شده است.'
             : busy ? 'ارسال در جریان است…'
-            : quotaFull ? 'سقف ۳ درخواست کد امروز پر شده؛ تا فردا صبر کنید.'
+            : quotaFull ? 'سقف ۲ درخواست کد امروز پر شده؛ تا فردا صبر کنید.'
             : lockActive ? 'تا پایان زمان قفل امکان ارسال نیست.'
             : 'کد پیامکی هنوز معتبر است؛ همان کد را وارد کنید.'}
         </div>

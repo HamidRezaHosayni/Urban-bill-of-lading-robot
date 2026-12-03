@@ -58,7 +58,7 @@ function SubmissionNote({ driver }: { driver: Driver }) {
   if (driver.botStatus === 'blocked') {
     return (
       <div className="flex items-center gap-2 border-t border-rose-200/60 bg-rose-50/70 px-4 py-2 text-[11px] text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/5 dark:text-rose-300">
-        {driver.lockReason === 'daily_otp_limit' ? 'سقف ۳ درخواست کد امروز پر شد' : 'حساب مسدود است'}
+        {driver.lockReason === 'daily_otp_limit' ? 'سقف ۲ درخواست کد امروز پر شد' : 'حساب مسدود است'}
         {lockActive && <><span>—</span><TimeLeft iso={driver.lockedUntil} className="font-bold" /></>}
       </div>
     );
