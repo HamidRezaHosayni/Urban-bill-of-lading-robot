@@ -1,6 +1,7 @@
 import type { Driver, LoadItem } from './types';
 
-export const cn = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(' ');
+export const cn = (...classes: (string | false | null | undefined)[]) =>
+  classes.filter(Boolean).join(' ');
 
 export const getIn = (obj: any, path: string): any =>
   path.split('.').reduce((acc, key) => (acc == null ? undefined : acc[key]), obj);
@@ -20,15 +21,28 @@ export const formatMoney = (value: unknown): string => {
 export const faDate = (iso?: string | null): string => {
   if (!iso) return '—';
   try {
-    return new Intl.DateTimeFormat('fa-IR', { year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(iso));
-  } catch { return '—'; }
+    return new Intl.DateTimeFormat('fa-IR', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    }).format(new Date(iso));
+  } catch {
+    return '—';
+  }
 };
 
 export const faDateTime = (iso?: string | null): string => {
   if (!iso) return '—';
   try {
-    return new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
-  } catch { return '—'; }
+    return new Intl.DateTimeFormat('fa-IR', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(iso));
+  } catch {
+    return '—';
+  }
 };
 
 export const msLeft = (iso?: string | null): number =>
@@ -53,5 +67,12 @@ export const totalWeight = (loadList: LoadItem[] = []): number =>
   loadList.reduce((sum, item) => sum + (parseFloat(toEnglishDigits(item.Wheight)) || 0), 0);
 
 export const plateParts = (b?: Driver['barnameData']) => ({
-  left: b?.t1 ?? '—', letter: b?.t2 ?? '—', right: b?.t3 ?? '—', iran: b?.t4 ?? '—',
+  left: b?.t1 ?? '—',
+  letter: b?.t2 ?? '—',
+  right: b?.t3 ?? '—',
+  iran: b?.t4 ?? '—',
 });
+
+export const tehranDayKey = (): string =>
+  new Date(Date.now() + 3.5 * 3600 * 1000).toISOString().slice(0, 10);
+

@@ -5,6 +5,9 @@ import { toast } from 'sonner';
 import { api } from '@/services/api';
 import type { QueueState } from '../types';
 
+
+
+
 export function useSubmissionQueue(onProgress?: () => void) {
   const [queue, setQueue] = useState<QueueState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,10 +45,14 @@ export function useSubmissionQueue(onProgress?: () => void) {
     };
   }, [queue?.running, fetchState]);
 
-  const start = useCallback(async (opts: { gapSeconds: number; includeFailed: boolean }) => {
+    const start = useCallback(async (opts: { gapSeconds: number; includeFailed: boolean; groupId?: string | null }) => {
     setBusy(true);
     try {
-      const res = await api.post('/waybill/auto/start', opts);
+      const res = await api.post('/waybill/auto/start', {
+        gapSeconds: opts.gapSeconds,
+        includeFailed: opts.includeFailed,
+        groupId: opts.groupId ?? null,
+      });
       setQueue(res.data.queue);
       doneRef.current = 0;
       toast.success(res.data.message);

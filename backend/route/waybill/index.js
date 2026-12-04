@@ -6,6 +6,8 @@ import {
 } from '../../service/submission_queue.js';
 import { getSubmissionLogs } from '../../service/submission_service.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
+import { getGroupById } from '../../service/driver_group_service.js';
+
 
 const router = express.Router();
 
@@ -17,6 +19,13 @@ router.post('/submit/:driverId', authMiddleware, async (req, res) => {
     await runSubmissionMaintenance(req.user._id);
     const driver = await getDriverById(idCheck.data, req.user._id);
     if (!driver) return res.status(404).json({ success: false, message: 'راننده یافت نشد.' });
+
+    if (!driver.isActive) {
+      return res.status(403).json({
+        success: false,
+        message: 'این راننده غیرفعال است. ابتدا او را فعال کنید.',
+      });
+    }
 
     if (driver.botStatus === 'success') {
       return res.status(409).json({ success: false, message: 'بارنامه قبلاً ثبت نهایی شده است.' });
@@ -59,6 +68,16 @@ router.post('/submit/:driverId', authMiddleware, async (req, res) => {
       });
     }
 
+    const daily = checkDailySendLimit(driver);
+    if (!daily.allowed) {
+      return res.status(429).json({
+        success: false,
+        message: `سقف ارسال روزانه این راننده (${daily.limit} بار) پر شده است. از تنظیمات بالا سقف را افزایش دهید یا آمار را صفر کنید.`,
+        dailySendLimit: daily.limit,
+        dailySendCount: daily.count,
+      });
+    }
+
     const outcome = await enqueueSingleDriver(req.user._id, driver);
     if (!outcome.queued) return res.status(409).json({ success: false, message: outcome.message });
 
@@ -76,11 +95,21 @@ router.post('/submit/:driverId', authMiddleware, async (req, res) => {
 
 router.post('/auto/start', authMiddleware, async (req, res) => {
   try {
-    const p = autoStartSchema.safeParse(req.body ?? {});
-    if (!p.success) return res.status(400).json({ success: false, message: 'پارامترها نامعتبر است.' });
-    const o = await startAutoQueue(req.user._id, p.data);
-    if (!o.started) return res.status(409).json({ success: false, message: o.message, queue: getQueueState(req.user._id) });
-    res.json({ success: true, message: o.message, queue: getQueueState(req.user._id) });
+    const parsed = autoStartSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ success: false, message: 'پارامترها نامعتبر است.' });
+
+    let groupName = null;
+    if (parsed.data.groupId) {
+      const group = await getGroupById(parsed.data.groupId, req.user._id);
+      if (!group) return res.status(404).json({ success: false, message: 'گروه انتخاب‌شده یافت نشد.' });
+      groupName = group.name;
+    }
+
+    const outcome = await startAutoQueue(req.user._id, { ...parsed.data, groupName });
+    if (!outcome.started) {
+      return res.status(409).json({ success: false, message: outcome.message, queue: getQueueState(req.user._id) });
+    }
+    res.json({ success: true, message: outcome.message, queue: getQueueState(req.user._id) });
   } catch (error) {
     console.error('Auto Start Error:', error);
     res.status(500).json({ success: false, message: 'خطای داخلی سرور' });

@@ -1,6 +1,6 @@
 import {
   getDriverById, getEligibleDrivers, markDriversQueued, markDriversPending,
-  releaseStaleDrivers, runSubmissionMaintenance, setDriverStatus,
+  releaseStaleDrivers, runSubmissionMaintenance, setDriverStatus,checkDailySendLimit
 } from './driver_service.js';
 import { submitDriverToBot } from './submission_service.js';
 import { driverFullName, STAGE_HINTS, CIRCUIT_THRESHOLD, CIRCUIT_PAUSE_MS } from '../route/waybill/function.js';
@@ -22,6 +22,8 @@ const createQueue = (userId) => ({
   gapMs: 5000, items: [], current: null, startedAt: null, finishedAt: null, plannedTotal: 0,
   stats: { done: 0, success: 0, awaiting: 0, failed: 0, skipped: 0 },
   results: [], alerts: [], blockedAccounts: [], infraFailStreak: 0, pausedUntil: null,
+  infraFailStreak: 0, pausedUntil: null,
+  groupId: null, groupName: null,   // ← اضافه شود
 });
 
 const getQueue = (userId) => {
@@ -41,6 +43,8 @@ export const getQueueState = (userId) => {
     results: q.results.slice(0, 12), alerts: q.alerts.slice(0, 6),
     infraFailStreak: q.infraFailStreak,
     pausedUntil: q.pausedUntil ? new Date(q.pausedUntil).toISOString() : null,
+    groupId: q.groupId,         
+    groupName: q.groupName,     
   };
 };
 
@@ -84,6 +88,10 @@ const loop = async (q) => {
         else if (q.blockedAccounts.includes(driver.nationalCode)) skip('حساب مسدود است.', 'blocked');
         else if (driver.lockedUntil && new Date(driver.lockedUntil) > new Date()) {
           skip(`قفل تا ${new Date(driver.lockedUntil).toLocaleTimeString('fa-IR')}.`, 'locked');
+        }
+        else if (!checkDailySendLimit(driver).allowed) {
+          const lc = checkDailySendLimit(driver);
+          skip(`سقف ارسال روزانه (${lc.limit} بار) پر شده است؛ از تنظیمات، سقف را افزایش دهید یا آمار را صفر کنید.`);
         }
         else {
           await setDriverStatus(driver._id, 'running', { lastError: null, lastStage: null });
@@ -142,15 +150,23 @@ const loop = async (q) => {
   }
 };
 
-export const startAutoQueue = async (userId, { gapSeconds = 5, includeFailed = true, driverIds = null } = {}) => {
+
+export const startAutoQueue = async (userId, { gapSeconds = 5, includeFailed = true, driverIds = null, groupId = null, groupName = null } = {}) => {
   const q = getQueue(userId);
   if (q.running) return { started: false, message: 'صف در حال اجراست.' };
 
   await runSubmissionMaintenance(userId);
   await releaseStaleDrivers(userId);
 
-  const eligible = await getEligibleDrivers(userId, { includeFailed, driverIds });
-  if (!eligible.length) return { started: false, message: 'راننده واجد شرایطی وجود ندارد.' };
+  const eligible = await getEligibleDrivers(userId, { includeFailed, driverIds, groupId });
+  if (!eligible.length) {
+    return {
+      started: false,
+      message: groupName
+        ? `هیچ راننده واجد شرایطی در گروه «${groupName}» وجود ندارد.`
+        : 'راننده واجد شرایطی وجود ندارد.',
+    };
+  }
 
   Object.assign(q, {
     auto: true, stopRequested: false,
@@ -159,6 +175,8 @@ export const startAutoQueue = async (userId, { gapSeconds = 5, includeFailed = t
     plannedTotal: eligible.length,
     stats: { done: 0, success: 0, awaiting: 0, failed: 0, skipped: 0 },
     results: [], alerts: [], blockedAccounts: [], infraFailStreak: 0, pausedUntil: null,
+    groupId: groupId ? String(groupId) : null,
+    groupName: groupName || null,
     items: eligible.map((d) => ({
       driverId: String(d._id), name: driverFullName(d), nationalCode: d.nationalCode, mode: 'auto',
     })),
@@ -166,8 +184,11 @@ export const startAutoQueue = async (userId, { gapSeconds = 5, includeFailed = t
 
   await markDriversQueued(userId, q.items.map((i) => i.driverId));
   void loop(q);
-  return { started: true, count: eligible.length, message: `${eligible.length} راننده در صف قرار گرفت.` };
+
+  const scopeText = groupName ? `گروه «${groupName}» (${eligible.length} راننده)` : `${eligible.length} راننده`;
+  return { started: true, count: eligible.length, message: `${scopeText} در صف ارسال قرار گرفت.` };
 };
+
 
 export const enqueueSingleDriver = async (userId, driver) => {
   const q = getQueue(userId);

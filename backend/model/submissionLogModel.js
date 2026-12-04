@@ -14,11 +14,15 @@ const submissionLogSchema = new mongoose.Schema(
     documentId: { type: String, default: null },
     trackingCode: { type: String, default: null },
     meta: { type: mongoose.Schema.Types.Mixed, default: null },
+    success: { type: Boolean, default: false },
+    error: { type: String },
+    response: { type: mongoose.Schema.Types.Mixed },
+    createdAt: { type: Date, default: Date.now }
   },
   { timestamps: true }
 );
 
-submissionLogSchema.index({ userId: 1, createdAt: -1 });
+submissionLogSchema.index({ userId: 1, driverId: 1, createdAt: -1 });
 
 export const SubmissionLogModel =
   mongoose.models.SubmissionLog || mongoose.model('SubmissionLog', submissionLogSchema);

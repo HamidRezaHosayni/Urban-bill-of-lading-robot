@@ -8,7 +8,11 @@ import {
   buildDriverFilter,
   buildDriverSort,
   mapExcelRowToDriver,
+  objectIdSchema,
+  bulkIdsSchema,             
+  bulkDailyLimitSchema,
 } from './function.js';
+
 import {
   createDriver,
   findDriverByNationalCode,
@@ -16,10 +20,16 @@ import {
   getDriverStats,
   getDriverCities,
   getDriverByIdSafe,
+  getDriverById,
   updateDriverById,
   deleteDriverById,
   runSubmissionMaintenance,
+  resetDriverStats,          // ← اضافه شود
+  setDailySendLimit, 
 } from '../../service/driver_service.js';
+
+import { DriverModel } from '../../model/driverModel.js';
+import { DriverGroupModel } from '../../model/driverGroupModel.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -51,6 +61,10 @@ const uploadExcel = (req, res, next) =>
     }
     next();
   });
+
+// ═══════════════════════════════════════════════
+// STATIC ROUTES (بدون پارامتر) — باید اول تعریف شوند
+// ═══════════════════════════════════════════════
 
 // ─────────── POST /api/driver ───────────
 router.post('/', authMiddleware, async (req, res) => {
@@ -137,6 +151,133 @@ router.post('/batch-import', authMiddleware, uploadExcel, async (req, res) => {
   }
 });
 
+// ─────────── POST /api/driver/bulk-toggle-active ───────────
+
+router.post('/bulk-toggle-active', authMiddleware, async (req, res) => {
+  try {
+    const { driverIds, isActive } = req.body ?? {};
+
+    if (!Array.isArray(driverIds) || driverIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'لیست شناسه راننده‌ها الزامی است.' });
+    }
+    if (typeof isActive !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'وضعیت (isActive) باید true یا false باشد.' });
+    }
+
+    const objectIdRegex = /^[a-f\d]{24}$/i;
+    const validIds = driverIds.filter((id) => objectIdRegex.test(String(id)));
+    if (validIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'هیچ شناسه معتبری یافت نشد.' });
+    }
+
+    const drivers = await DriverModel.find({
+      _id: { $in: validIds },
+      userId: req.user._id,
+    }).select('_id botStatus');
+
+    if (drivers.length === 0) {
+      return res.status(404).json({ success: false, message: 'هیچ راننده‌ای یافت نشد.' });
+    }
+
+    // راننده‌های در حال پردازش تغییر نمی‌کنند
+    const processingIds = drivers
+      .filter((d) => ['queued', 'running'].includes(d.botStatus))
+      .map((d) => String(d._id));
+
+    const updatableIds = drivers
+      .filter((d) => !['queued', 'running'].includes(d.botStatus))
+      .map((d) => d._id);
+
+    let modifiedCount = 0;
+    if (updatableIds.length > 0) {
+      const result = await DriverModel.updateMany(
+        { _id: { $in: updatableIds }, userId: req.user._id },
+        { $set: { isActive } }
+      );
+      modifiedCount = result.modifiedCount ?? updatableIds.length;
+    }
+
+    const actionText = isActive ? 'فعال' : 'غیرفعال';
+    const message =
+      modifiedCount > 0
+        ? `${modifiedCount} راننده ${actionText} شد.` +
+          (processingIds.length > 0
+            ? ` ${processingIds.length} راننده به دلیل در حال پردازش بودن رد شدند.`
+            : '')
+        : `هیچ راننده‌ای ${actionText} نشد.` +
+          (processingIds.length > 0 ? ` ${processingIds.length} راننده در حال پردازش هستند.` : '');
+
+    res.json({ success: true, message, modifiedCount, skippedCount: processingIds.length });
+  } catch (error) {
+    console.error('Bulk Toggle Error:', error);
+    res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
+  }
+});
+
+// ─────────── POST /api/driver/bulk-reset-stats ───────────
+router.post('/bulk-reset-stats', authMiddleware, async (req, res) => {
+  try {
+    const parsed = bulkIdsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const msg = parsed.error?.issues?.[0]?.message || parsed.error?.errors?.[0]?.message || 'ورودی نامعتبر است';
+      return res.status(400).json({ success: false, message: msg });
+    }
+    const r = await resetDriverStats(req.user._id, parsed.data.driverIds);
+    res.json({
+      success: true,
+      message: `آمار ${r.updatedDrivers} راننده صفر شد (${r.deletedLogs} رکورد تاریخچه حذف شد).`,
+      ...r,
+    });
+  } catch (error) {
+    console.error('Bulk Reset Stats Error:', error);
+    res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
+  }
+});
+
+// ─────────── POST /api/driver/bulk-set-daily-limit ───────────
+router.post('/bulk-set-daily-limit', authMiddleware, async (req, res) => {
+  try {
+    const parsed = bulkDailyLimitSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const msg = parsed.error?.issues?.[0]?.message || parsed.error?.errors?.[0]?.message || 'ورودی نامعتبر است';
+      return res.status(400).json({ success: false, message: msg });
+    }
+    const n = await setDailySendLimit(req.user._id, parsed.data.driverIds, parsed.data.dailyLimit);
+    res.json({
+      success: true,
+      updated: n,
+      message: parsed.data.dailyLimit === 0
+        ? `سقف روزانه برای ${n} راننده برداشته شد (بدون محدودیت).`
+        : `سقف ${parsed.data.dailyLimit} ارسال در روز برای ${n} راننده تنظیم شد.`,
+    });
+  } catch (error) {
+    console.error('Bulk Daily Limit Error:', error);
+    res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
+  }
+});
+
+// ─────────── POST /api/driver/bulk-set-daily-limit ───────────
+
+router.post('/bulk-set-daily-limit', authMiddleware, async (req, res) => {
+  try {
+    const parsed = bulkDailyLimitSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: parsed.error.errors[0]?.message });
+    }
+    const n = await setDailySendLimit(req.user._id, parsed.data.driverIds, parsed.data.dailyLimit);
+    res.json({
+      success: true,
+      updated: n,
+      message: parsed.data.dailyLimit === 0
+        ? `سقف روزانه برای ${n} راننده برداشته شد (بدون محدودیت).`
+        : `سقف ${parsed.data.dailyLimit} ارسال در روز برای ${n} راننده تنظیم شد.`,
+    });
+  } catch (error) {
+    console.error('Bulk Daily Limit Error:', error);
+    res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
+  }
+});
+
 // ─────────── GET /api/driver ───────────
 router.get('/', authMiddleware, async (req, res) => {
   try {
@@ -153,8 +294,28 @@ router.get('/', authMiddleware, async (req, res) => {
       q.limit
     );
 
+    // اضافه کردن نام گروه به هر راننده
+    const enrichedItems = await Promise.all(
+      items.map(async (item) => {
+        let groupName = null;
+        if (item.groupId) {
+          try {
+            const group = await DriverGroupModel.findById(item.groupId).select('name').lean();
+            groupName = group?.name || null;
+          } catch {
+            groupName = null;
+          }
+        }
+        return { ...item, groupName };
+      })
+    );
+
     res.json({
-      success: true, items, total, page: q.page, limit: q.limit,
+      success: true,
+      items: enrichedItems,
+      total,
+      page: q.page,
+      limit: q.limit,
       pages: Math.max(1, Math.ceil(total / q.limit)),
     });
   } catch (error) {
@@ -178,13 +339,116 @@ router.get('/meta', authMiddleware, async (req, res) => {
   }
 });
 
+// ═══════════════════════════════════════════════
+// DYNAMIC ROUTES (با پارامتر :id) — باید بعد از static بیایند
+// ═══════════════════════════════════════════════
+
+// ─────────── POST /api/driver/:id/toggle-active ───────────
+router.post('/:id/toggle-active', authMiddleware, async (req, res) => {
+  try {
+    const idCheck = objectIdSchema.safeParse(req.params.id);
+    if (!idCheck.success) {
+      return res.status(400).json({ success: false, message: 'شناسه نامعتبر است.' });
+    }
+
+    const driver = await getDriverById(idCheck.data, req.user._id);
+    if (!driver) {
+      return res.status(404).json({ success: false, message: 'راننده یافت نشد.' });
+    }
+
+    if (['queued', 'running'].includes(driver.botStatus)) {
+      return res.status(409).json({
+        success: false,
+        message: 'راننده در حال پردازش است؛ پس از اتمام می‌توانید وضعیت را تغییر دهید.',
+      });
+    }
+
+    const fullName =
+      `${driver.barnameData?.driverFirstName || ''} ${driver.barnameData?.driverLastName || ''}`.trim() || 'راننده';
+
+    // ───────── حالت خاص: راننده مسدود (blocked) ─────────
+    if (driver.botStatus === 'blocked') {
+      const lockStillActive = driver.lockedUntil && new Date(driver.lockedUntil) > new Date();
+
+      // تا پایان زمان مسدودی، حتی فعال‌سازی دستی هم مجاز نیست
+      if (lockStillActive) {
+        const mins = Math.ceil((new Date(driver.lockedUntil) - Date.now()) / 60000);
+        const label = mins >= 60 ? `${Math.ceil(mins / 60)} ساعت` : `${mins} دقیقه`;
+        return res.status(409).json({
+          success: false,
+          message: `زمان مسدودی این راننده هنوز تمام نشده (${label} باقی‌مانده). پس از پایان زمان، می‌توانید دستی فعالش کنید.`,
+        });
+      }
+
+      // زمان مسدودی تمام شده → فعال‌سازی دستی = رفع مسدودی کامل
+      const updated = await DriverModel.findByIdAndUpdate(
+        idCheck.data,
+        {
+          $set: {
+            isActive: true,
+            botStatus: 'pending',
+            lockedUntil: null,
+            lockReason: null,
+            lastStage: 'unblocked_by_user',
+            lastError: 'مسدودی توسط کاربر رفع شد؛ راننده آماده ارسال است.',
+            otpRequestsToday: 0,
+            otpWrongCount: 0,
+            quotaResetAt: null,
+          },
+        },
+        { returnDocument: 'after' }
+      ).select('-password');
+
+      return res.json({
+        success: true,
+        message: `«${fullName}» رفع مسدودی و فعال شد. اکنون آماده ارسال بارنامه است.`,
+        driver: updated,
+      });
+    }
+
+    // ───────── حالت عادی: فعال / غیرفعال ─────────
+    const newIsActive = driver.isActive === false;
+    const updated = await DriverModel.findByIdAndUpdate(
+      idCheck.data,
+      { $set: { isActive: newIsActive } },
+      { returnDocument: 'after' }
+    ).select('-password');
+
+    res.json({
+      success: true,
+      message: newIsActive ? `«${fullName}» فعال شد.` : `«${fullName}» غیرفعال شد.`,
+      driver: updated,
+    });
+  } catch (error) {
+    console.error('Toggle Active Error:', error);
+    res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
+  }
+});
+
 // ─────────── GET /api/driver/:id ───────────
 router.get('/:id', authMiddleware, async (req, res) => {
   try {
+    const idCheck = objectIdSchema.safeParse(req.params.id);
+    if (!idCheck.success) {
+      return res.status(400).json({ success: false, message: 'شناسه نامعتبر است.' });
+    }
+
     await runSubmissionMaintenance(req.user._id);
-    const driver = await getDriverByIdSafe(req.params.id, req.user._id);
+    const driver = await getDriverByIdSafe(idCheck.data, req.user._id);
     if (!driver) return res.status(404).json({ success: false, message: 'راننده یافت نشد.' });
-    res.json({ success: true, driver });
+
+    // اضافه کردن نام گروه
+    let groupName = null;
+    if (driver.groupId) {
+      try {
+        const group = await DriverGroupModel.findById(driver.groupId).select('name').lean();
+        groupName = group?.name || null;
+      } catch {
+        groupName = null;
+      }
+    }
+
+    res.json({ success: true, driver: { ...driver, groupName } });
   } catch (error) {
     console.error('Get Driver Error:', error);
     res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
@@ -194,6 +458,11 @@ router.get('/:id', authMiddleware, async (req, res) => {
 // ─────────── PUT /api/driver/:id ───────────
 router.put('/:id', authMiddleware, async (req, res) => {
   try {
+    const idCheck = objectIdSchema.safeParse(req.params.id);
+    if (!idCheck.success) {
+      return res.status(400).json({ success: false, message: 'شناسه نامعتبر است.' });
+    }
+
     const parsed = updateDriverSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -207,11 +476,11 @@ router.put('/:id', authMiddleware, async (req, res) => {
     if (!data.password) delete data.password; // رمز خالی = حفظ رمز فعلی
 
     if (data.nationalCode) {
-      const duplicate = await findDriverByNationalCode(data.nationalCode, req.params.id);
+      const duplicate = await findDriverByNationalCode(data.nationalCode, idCheck.data);
       if (duplicate) return res.status(409).json({ success: false, message: 'این کد ملی متعلق به راننده دیگری است.' });
     }
 
-    const updated = await updateDriverById(req.params.id, req.user._id, data);
+    const updated = await updateDriverById(idCheck.data, req.user._id, data);
     if (!updated) return res.status(404).json({ success: false, message: 'راننده یافت نشد.' });
 
     res.json({ success: true, message: 'اطلاعات راننده به‌روزرسانی شد.', driver: updated });
@@ -224,7 +493,12 @@ router.put('/:id', authMiddleware, async (req, res) => {
 // ─────────── DELETE /api/driver/:id ───────────
 router.delete('/:id', authMiddleware, async (req, res) => {
   try {
-    const deleted = await deleteDriverById(req.params.id, req.user._id);
+    const idCheck = objectIdSchema.safeParse(req.params.id);
+    if (!idCheck.success) {
+      return res.status(400).json({ success: false, message: 'شناسه نامعتبر است.' });
+    }
+
+    const deleted = await deleteDriverById(idCheck.data, req.user._id);
     if (!deleted) return res.status(404).json({ success: false, message: 'راننده یافت نشد.' });
     res.json({ success: true, message: 'راننده با موفقیت حذف شد.' });
   } catch (error) {

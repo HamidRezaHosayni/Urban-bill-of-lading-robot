@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import { DriverModel } from '../model/driverModel.js';
+import { SubmissionLogModel } from '../model/submissionLogModel.js';
+
 
 export const createDriver = async (data, userId) => await new DriverModel({ ...data, userId }).save();
 
@@ -66,12 +68,17 @@ export const expireOtpWindows = async (userId = null) => {
 };
 
 export const releaseExpiredLocks = async (userId = null) => {
-  const f = { botStatus: { $in: ['locked', 'blocked'] }, lockedUntil: { $ne: null, $lte: new Date() } };
+  // فقط قفل موقت (locked) خودکار آزاد می‌شود.
+  // مسدودی (blocked) هرگز خودکار آزاد نمی‌شود؛ فقط فعال‌سازی دستی.
+  const f = { botStatus: 'locked', lockedUntil: { $ne: null, $lte: new Date() } };
   if (userId) f.userId = userId;
   const r = await DriverModel.updateMany(f, {
     $set: {
-      botStatus: 'pending', lastStage: 'lock_released', lastError: null,
-      lockedUntil: null, lockReason: null,
+      botStatus: 'pending',
+      lastStage: 'lock_released',
+      lastError: null,
+      lockedUntil: null,
+      lockReason: null,
     },
   });
   return r.modifiedCount ?? 0;
@@ -93,21 +100,33 @@ export const runSubmissionMaintenance = async (userId = null) => {
   return { otpReleased, locksReleased, quotaReset };
 };
 
-// ═══════════ صف ═══════════
 
-export const getEligibleDrivers = async (userId, { includeFailed = true, driverIds = null } = {}) => {
+// ═══════════ صف ═══════════
+export const getEligibleDrivers = async (userId, { includeFailed = true, driverIds = null, groupId = null } = {}) => {
   const now = new Date();
+  const day = tehranDayKey();
   const f = {
     userId,
+    isActive: true,
     botStatus: { $in: includeFailed ? ['pending', 'failed'] : ['pending'] },
-    $or: [{ lockedUntil: null }, { lockedUntil: { $lte: now } }],
-    $expr: { $lt: ['$otpRequestsToday', '$otpDailyLimit'] },
+    $and: [
+      { $or: [{ lockedUntil: null }, { lockedUntil: { $lte: now } }] },
+      // سقف ارسال روزانه: فقط اگر سقف نگذاشته، یا روز عوض شده، یا هنوز زیر سقف
+      { $or: [
+        { dailySendLimit: { $not: { $gt: 0 } } },
+        { dailySendDay: { $ne: day } },
+        { $expr: { $lt: [{ $ifNull: ['$dailySendCount', 0] }, '$dailySendLimit'] } },
+      ] },
+      { $expr: { $lt: ['$otpRequestsToday', '$otpDailyLimit'] } },
+    ],
   };
   if (driverIds?.length) f._id = { $in: driverIds };
   return await DriverModel.find(f)
-    .select('_id nationalCode barnameData.driverFirstName barnameData.driverLastName')
+    .select('_id nationalCode barnameData.driverFirstName barnameData.driverLastName isActive groupId')
     .sort({ createdAt: 1 }).lean();
 };
+
+
 
 export const markDriversQueued = async (userId, ids) =>
   await DriverModel.updateMany(
@@ -132,3 +151,75 @@ export const applySubmissionPatch = async (driverId, patch) => {
 export const setDriverStatus = async (driverId, botStatus, extra = {}) =>
   await DriverModel.findByIdAndUpdate(driverId, { $set: { botStatus, ...extra } },
     { returnDocument: 'after' }).select('-password');
+
+
+// ═══════════ سقف ارسال روزانه + صفر کردن آمار ═══════════
+
+const TEHRAN_OFFSET_MS = 3.5 * 3600 * 1000;
+export const tehranDayKey = () =>
+  new Date(Date.now() + TEHRAN_OFFSET_MS).toISOString().slice(0, 10);
+
+export const checkDailySendLimit = (driver) => {
+  const limit = Number(driver?.dailySendLimit) || 0;
+  if (limit <= 0) return { allowed: true, limit: 0, count: 0, remaining: null };
+  const day = tehranDayKey();
+  const count = driver?.dailySendDay === day ? Number(driver?.dailySendCount) || 0 : 0;
+  return { allowed: count < limit, limit, count, remaining: Math.max(0, limit - count) };
+};
+
+export const incrementDailySend = async (driverId) => {
+  const day = tehranDayKey();
+  return await DriverModel.findByIdAndUpdate(
+    driverId,
+    [{ $set: {
+        dailySendDay: day,
+        dailySendCount: {
+          $cond: [
+            { $eq: [{ $ifNull: ['$dailySendDay', ''] }, day] },
+            { $add: [{ $ifNull: ['$dailySendCount', 0] }, 1] },
+            1,
+          ],
+        },
+    } }],
+    { new: true }
+  );
+};
+
+// ═══════════ صفر کردن آمار + سقف ارسال روزانه ═══════════
+
+export const resetDriverStats = async (userId, driverIds) => {
+  const objectIds = driverIds.map(id => new mongoose.Types.ObjectId(String(id)));
+  
+  // حذف لاگ‌های ارسال
+  const deletedLogs = await SubmissionLogModel.deleteMany({
+    userId,
+    driverId: { $in: objectIds }
+  });
+  
+  // صفر کردن شمارنده‌ها
+  const updated = await DriverModel.updateMany(
+    { _id: { $in: objectIds }, userId },
+    { 
+      $set: { 
+        attemptCount: 0,
+        dailySendCount: 0,
+        dailySendDay: '',
+      } 
+    }
+  );
+  
+  return {
+    deletedLogs: deletedLogs.deletedCount || 0,
+    updatedDrivers: updated.modifiedCount || 0
+  };
+};
+
+export const setDailySendLimit = async (userId, driverIds, limit) => {
+  const objectIds = driverIds.map(id => new mongoose.Types.ObjectId(String(id)));
+  const updated = await DriverModel.updateMany(
+    { _id: { $in: objectIds }, userId },
+    { $set: { dailySendLimit: limit } }
+  );
+  return updated.modifiedCount || 0;
+};
+   

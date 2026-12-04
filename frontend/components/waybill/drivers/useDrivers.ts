@@ -14,12 +14,27 @@ export interface DriverFilters {
 }
 
 export const DEFAULT_FILTERS: DriverFilters = {
-  search: '', status: 'all', city: 'all', sort: 'newest', page: 1, limit: 8,
+  search: '',
+  status: 'all',
+  city: 'all',
+  sort: 'newest',
+  page: 1,
+  limit: 8,
 };
 
 const EMPTY_STATS: DriverStats = {
-  total: 0, pending: 0, queued: 0, running: 0, awaiting_otp: 0,
-  success: 0, failed: 0, locked: 0, blocked: 0, processing: 0, problem: 0, unsent: 0,
+  total: 0,
+  pending: 0,
+  queued: 0,
+  running: 0,
+  awaiting_otp: 0,
+  success: 0,
+  failed: 0,
+  locked: 0,
+  blocked: 0,
+  processing: 0,
+  problem: 0,
+  unsent: 0,
 };
 
 export function useDrivers(refreshKey: number, live = false) {
@@ -48,53 +63,83 @@ export function useDrivers(refreshKey: number, live = false) {
     setDebouncedSearch('');
   }, []);
 
-  const load = useCallback(async (silent = false) => {
-    const id = ++requestId.current;
-    if (!silent) setLoading(true);
-    setError(null);
-    try {
-      const res = await api.get('/driver', {
-        params: {
-          search: debouncedSearch, status: filters.status, city: filters.city,
-          sort: filters.sort, page: filters.page, limit: filters.limit,
-        },
-      });
-      if (id !== requestId.current) return;
-      setItems(res.data.items ?? []);
-      setTotal(res.data.total ?? 0);
-      setPages(res.data.pages ?? 1);
-    } catch (err: any) {
-      if (id !== requestId.current) return;
-      setError(err?.response?.data?.message || 'دریافت لیست رانندگان ممکن نشد.');
-      setItems([]);
-    } finally {
-      if (id === requestId.current) setLoading(false);
-    }
-  }, [debouncedSearch, filters.status, filters.city, filters.sort, filters.page, filters.limit]);
+  const load = useCallback(
+    async (silent = false) => {
+      const id = ++requestId.current;
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const res = await api.get('/driver', {
+          params: {
+            search: debouncedSearch,
+            status: filters.status,
+            city: filters.city,
+            sort: filters.sort,
+            page: filters.page,
+            limit: filters.limit,
+          },
+        });
+        if (id !== requestId.current) return;
+        setItems(res.data.items ?? []);
+        setTotal(res.data.total ?? 0);
+        setPages(res.data.pages ?? 1);
+      } catch (err: any) {
+        if (id !== requestId.current) return;
+        setError(err?.response?.data?.message || 'دریافت لیست رانندگان ممکن نشد.');
+        setItems([]);
+      } finally {
+        if (id === requestId.current) setLoading(false);
+      }
+    },
+    [debouncedSearch, filters.status, filters.city, filters.sort, filters.page, filters.limit]
+  );
 
   const loadMeta = useCallback(async () => {
     try {
       const res = await api.get('/driver/meta');
       setStats(res.data.stats ?? EMPTY_STATS);
       setCities(res.data.cities ?? []);
-    } catch { /* متا اختیاری است */ }
+    } catch {
+      /* متا اختیاری است */
+    }
   }, []);
 
-  useEffect(() => { load(); }, [load, refreshKey]);
-  useEffect(() => { loadMeta(); }, [loadMeta, refreshKey]);
+  useEffect(() => {
+    load();
+  }, [load, refreshKey]);
 
-  // رفرش زنده هنگام اجرای صف ارسال
+  useEffect(() => {
+    loadMeta();
+  }, [loadMeta, refreshKey]);
+
   useEffect(() => {
     if (!live) return;
-    const timer = setInterval(() => { load(true); loadMeta(); }, 3000);
+    const timer = setInterval(() => {
+      load(true);
+      loadMeta();
+    }, 3000);
     return () => clearInterval(timer);
   }, [live, load, loadMeta]);
 
   const isFiltered =
-    filters.search !== '' || filters.status !== 'all' || filters.city !== 'all' || filters.sort !== 'newest';
+    filters.search !== '' ||
+    filters.status !== 'all' ||
+    filters.city !== 'all' ||
+    filters.sort !== 'newest';
 
   return {
-    items, total, pages, loading, error, stats, cities, filters, isFiltered,
-    patchFilters, resetFilters, reload: () => load(false), reloadMeta: loadMeta,
+    items,
+    total,
+    pages,
+    loading,
+    error,
+    stats,
+    cities,
+    filters,
+    isFiltered,
+    patchFilters,
+    resetFilters,
+    reload: () => load(false),
+    reloadMeta: loadMeta,
   };
 }

@@ -74,6 +74,7 @@ const driverSchema = new mongoose.Schema({
   password: { type: String, required: true },
   barnameData: { type: barnameDataSchema, default: null },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  groupId: { type: mongoose.Schema.Types.ObjectId, ref: 'DriverGroup', default: null, index: true },
   isActive: { type: Boolean, default: true },
 
   botStatus: { type: String, enum: DRIVER_STATUSES, default: 'pending', index: true },
@@ -97,6 +98,10 @@ const driverSchema = new mongoose.Schema({
   otpDailyLimit: { type: Number, default: 2 },
   otpWrongCount: { type: Number, default: 0 },
   quotaResetAt: { type: Date, default: null },
+  // ─── سقف ارسال روزانه (کنترل کاربر) ───
+  dailySendLimit: { type: Number, default: 0 },   // 0 = بدون سقف
+  dailySendCount: { type: Number, default: 0 },
+  dailySendDay: { type: String, default: '' },    // کلید روز تهران
 
   trackingCode: { type: String, default: null },
   sentAt: { type: Date, default: null },

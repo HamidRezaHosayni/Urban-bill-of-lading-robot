@@ -1,29 +1,38 @@
 'use client';
 
 import { useState } from 'react';
-import {
-  AlertTriangle, Bot, CheckCircle2, Clock, Loader2, MessageSquare, OctagonX, ShieldAlert, Zap,
-} from 'lucide-react';
-import type { DriverStats, QueueState } from '../types';
+import { AlertTriangle, Bot, CheckCircle2, Clock, Loader2, MessageSquare, OctagonX, Users, Zap } from 'lucide-react';
+import type { DriverGroup, DriverStats, QueueState } from '../types';
 import { cn, faDateTime } from '../utils';
 
+const selectClass =
+  'cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700 outline-none focus:border-cyan-500 dark:border-white/10 dark:bg-slate-950/70 dark:text-slate-200';
+
 export default function AutoSubmitPanel({
-  queue, stats, busy, onStart, onStop,
+  queue, stats, busy, groups, onStart, onStop,
 }: {
   queue: QueueState | null;
   stats: DriverStats;
   busy: boolean;
-  onStart: (opts: { gapSeconds: number; includeFailed: boolean }) => void;
+  groups: DriverGroup[];
+  onStart: (opts: { gapSeconds: number; includeFailed: boolean; groupId: string | null }) => void;
   onStop: () => void;
 }) {
   const [gapSeconds, setGapSeconds] = useState(5);
   const [includeFailed, setIncludeFailed] = useState(true);
+  const [scope, setScope] = useState<string>('all');
 
   const isOn = Boolean(queue?.running);
   const eligible = includeFailed ? stats.unsent : stats.pending;
   const total = queue?.stats.total ?? 0;
   const done = queue?.stats.done ?? 0;
   const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+
+  const scopeGroup = groups.find((g) => g._id === scope) ?? null;
+
+  const handleStart = () => {
+    onStart({ gapSeconds, includeFailed, groupId: scope === 'all' ? null : scope });
+  };
 
   return (
     <div className={cn(
@@ -34,18 +43,16 @@ export default function AutoSubmitPanel({
     )}>
       <div className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-3">
-          <span className={cn(
-            'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-lg transition-colors',
-            isOn ? 'bg-gradient-to-br from-cyan-500 to-teal-600 shadow-cyan-500/30' : 'bg-gradient-to-br from-slate-500 to-slate-700'
-          )}>
+          <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-lg transition-colors',
+            isOn ? 'bg-gradient-to-br from-cyan-500 to-teal-600 shadow-cyan-500/30' : 'bg-gradient-to-br from-slate-500 to-slate-700')}>
             <Bot className={cn('h-5 w-5', isOn && 'animate-pulse')} />
           </span>
           <div>
             <p className="text-base font-bold text-slate-900 dark:text-white">ارسال خودکار بارنامه‌ها</p>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {isOn
-                ? 'ربات دانه‌دانه رانندگان را در سامانه مرکزی ثبت می‌کند.'
-                : `${eligible} راننده آماده ارسال — با روشن کردن سوییچ، صف شروع می‌شود.`}
+                ? (queue?.groupName ? `در حال ثبت برای گروه «${queue.groupName}»` : 'در حال ثبت برای همه راننده‌ها')
+                : `${eligible} راننده آماده ارسال — محدوده: ${scopeGroup ? `گروه «${scopeGroup.name}»` : 'همه راننده‌ها'}`}
             </p>
           </div>
         </div>
@@ -54,9 +61,18 @@ export default function AutoSubmitPanel({
           {!isOn && (
             <>
               <label className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                محدوده
+                <select value={scope} onChange={(e) => setScope(e.target.value)} className={selectClass} aria-label="محدوده ارسال">
+                  <option value="all">همه راننده‌ها</option>
+                  {groups.map((g) => (
+                    <option key={g._id} value={g._id}>گروه {g.name} ({g.memberCount})</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
                 فاصله
-                <select value={gapSeconds} onChange={(e) => setGapSeconds(Number(e.target.value))}
-                  className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none dark:border-white/10 dark:bg-slate-950/70">
+                <select value={gapSeconds} onChange={(e) => setGapSeconds(Number(e.target.value))} className={selectClass}>
                   {[3, 5, 10, 20].map((n) => <option key={n} value={n}>{n} ثانیه</option>)}
                 </select>
               </label>
@@ -76,8 +92,7 @@ export default function AutoSubmitPanel({
               {queue?.stopRequested ? 'در حال توقف…' : 'توقف صف'}
             </button>
           ) : (
-            <button type="button" role="switch" aria-checked={false}
-              onClick={() => onStart({ gapSeconds, includeFailed })}
+            <button type="button" role="switch" aria-checked={false} onClick={handleStart}
               disabled={busy || eligible === 0}
               title={eligible === 0 ? 'راننده واجد شرایطی وجود ندارد' : 'شروع ارسال خودکار'}
               className="group flex cursor-pointer items-center gap-2.5 rounded-full border border-slate-300 bg-slate-200/90 p-1.5 pl-4 shadow-inner transition-colors disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-slate-950">
@@ -90,6 +105,16 @@ export default function AutoSubmitPanel({
         </div>
       </div>
 
+      {/* بنر محدوده در حال اجرا */}
+      {isOn && (
+        <div className="flex items-center gap-2 border-t border-cyan-200/60 bg-cyan-50/70 px-4 py-2 text-[11px] font-bold text-cyan-800 dark:border-cyan-500/20 dark:bg-cyan-500/5 dark:text-cyan-200">
+          <Users className="h-3.5 w-3.5" />
+          {queue?.groupName
+            ? `در حال ثبت بارنامه برای گروه «${queue.groupName}»`
+            : 'در حال ثبت بارنامه برای همه راننده‌ها'}
+        </div>
+      )}
+
       {isOn && (
         <div className="drv-fade space-y-3 border-t border-cyan-200/60 p-4 dark:border-cyan-500/20">
           <div>
@@ -100,8 +125,7 @@ export default function AutoSubmitPanel({
               <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">{done} / {total}</span>
             </div>
             <div className="h-2.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-950">
-              <div className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-teal-500 transition-all duration-500"
-                style={{ width: `${percent}%` }} />
+              <div className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-teal-500 transition-all duration-500" style={{ width: `${percent}%` }} />
             </div>
           </div>
 
@@ -127,25 +151,10 @@ export default function AutoSubmitPanel({
         </div>
       )}
 
-
-        {queue?.pausedUntil && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-500/30 dark:bg-amber-500/10">
-          <p className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-200">
-            <AlertTriangle className="h-4 w-4" />
-            سامانه مرکزی پاسخ نمی‌دهد — صف موقتاً متوقف شد
-          </p>
-          <span className="text-[11px] text-amber-700 dark:text-amber-300">
-            از سرگیری خودکار پس از پایان توقف
-          </span>
-        </div>
-      )}
-
-
-
       {Boolean(queue?.alerts?.length) && (
         <div className="space-y-2 border-t border-rose-200 bg-rose-50/70 p-4 dark:border-rose-500/25 dark:bg-rose-500/5">
           <p className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
-            <ShieldAlert className="h-4 w-4" />
+            <ShieldAlertInline />
             هشدار بحرانی — ارسال برای این حساب‌ها متوقف شد
           </p>
           {queue!.alerts.map((a) => (
@@ -163,8 +172,7 @@ export default function AutoSubmitPanel({
           <p className="mb-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">آخرین نتایج ارسال</p>
           <div className="drv-scroll max-h-52 space-y-1.5 overflow-y-auto">
             {queue!.results.map((r, i) => (
-              <div key={`${r.driverId}-${r.at}-${i}`}
-                className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] dark:border-white/5 dark:bg-slate-950/50">
+              <div key={`${r.driverId}-${r.at}-${i}`} className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] dark:border-white/5 dark:bg-slate-950/50">
                 {r.status === 'awaiting_otp' || r.ok
                   ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
                   : <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />}
@@ -175,9 +183,7 @@ export default function AutoSubmitPanel({
                   </div>
                   <p className="mt-0.5 leading-5 text-slate-600 dark:text-slate-400">{r.message}</p>
                   {r.documentId && (
-                    <p dir="ltr" className="mt-0.5 text-right font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
-                      documentId: {r.documentId}
-                    </p>
+                    <p dir="ltr" className="mt-0.5 text-right font-mono text-[10px] text-emerald-600 dark:text-emerald-400">documentId: {r.documentId}</p>
                   )}
                 </div>
               </div>
@@ -187,4 +193,8 @@ export default function AutoSubmitPanel({
       )}
     </div>
   );
+}
+
+function ShieldAlertInline() {
+  return <AlertTriangle className="h-4 w-4" />;
 }

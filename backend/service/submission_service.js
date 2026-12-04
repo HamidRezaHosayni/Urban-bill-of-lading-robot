@@ -1,7 +1,9 @@
 import { registerInitial } from '../modules/barname-bot/index.js';
 import { SubmissionLogModel } from '../model/submissionLogModel.js';
-import { applySubmissionPatch } from './driver_service.js';
+import { applySubmissionPatch, incrementDailySend } from './driver_service.js';
 import { buildBotPayload, mapBotResultToPatch, isCriticalResult, driverFullName } from '../route/waybill/function.js';
+
+
 
 export const submitDriverToBot = async (driverDoc, mode = 'manual') => {
   const payload = buildBotPayload(driverDoc);
@@ -17,7 +19,9 @@ export const submitDriverToBot = async (driverDoc, mode = 'manual') => {
   }
 
   const patch = mapBotResultToPatch(result, mode);
-  await applySubmissionPatch(driverDoc._id, patch);
+   await applySubmissionPatch(driverDoc._id, patch);
+   await incrementDailySend(driverDoc._id).catch(() => {}); 
+   
 
   const ok = Boolean(result?.success);
   const err = result?.error ?? {};

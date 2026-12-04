@@ -12,8 +12,19 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'nationalCode', label: 'کد ملی' },
 ];
 
+const SEND_SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: 'newest', label: 'جدیدترین' },
+  { value: 'oldest', label: 'قدیمی‌ترین' },
+];
+
 export default function DriverFilters({
-  filters, cities, total, isFiltered, onPatch, onReset,
+  filters,
+  cities,
+  total,
+  isFiltered,
+  onPatch,
+  onReset,
+  mode = 'manage',
 }: {
   filters: Filters;
   cities: string[];
@@ -21,9 +32,12 @@ export default function DriverFilters({
   isFiltered: boolean;
   onPatch: (patch: Partial<Filters>) => void;
   onReset: () => void;
+  mode?: 'manage' | 'send';
 }) {
   const selectClass =
     'cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none transition-colors focus:border-blue-500 dark:border-white/10 dark:bg-slate-950/70 dark:text-slate-200';
+
+  const sortOptions = mode === 'send' ? SEND_SORT_OPTIONS : SORT_OPTIONS;
 
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-white/10 dark:bg-slate-950/50">
@@ -34,7 +48,11 @@ export default function DriverFilters({
             type="text"
             value={filters.search}
             onChange={(e) => onPatch({ search: e.target.value })}
-            placeholder="جستجو: نام، کد ملی، موبایل، پلاک، شهر یا کد رهگیری..."
+            placeholder={
+              mode === 'send'
+                ? 'جستجو: نام، کد ملی، موبایل...'
+                : 'جستجو: نام، کد ملی، موبایل، پلاک، شهر یا کد رهگیری...'
+            }
             className="w-full rounded-lg border border-slate-200 bg-white py-2 pr-9 pl-9 text-sm text-slate-900 shadow-inner outline-none transition-all placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/10 dark:bg-slate-950/70 dark:text-white dark:placeholder:text-slate-500"
           />
           {filters.search && (
@@ -50,33 +68,64 @@ export default function DriverFilters({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <Filter className="h-3.5 w-3.5 text-slate-400" />
-            <select value={filters.city} onChange={(e) => onPatch({ city: e.target.value })} className={selectClass} aria-label="فیلتر شهر">
-              <option value="all">همه شهرها</option>
-              {cities.map((city) => <option key={city} value={city}>{city}</option>)}
-            </select>
-          </div>
+          {mode === 'manage' && cities.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <Filter className="h-3.5 w-3.5 text-slate-400" />
+              <select
+                value={filters.city}
+                onChange={(e) => onPatch({ city: e.target.value })}
+                className={selectClass}
+                aria-label="فیلتر شهر"
+              >
+                <option value="all">همه شهرها</option>
+                {cities.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5">
             <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-            <select value={filters.sort} onChange={(e) => onPatch({ sort: e.target.value as SortKey })} className={selectClass} aria-label="مرتب‌سازی">
-              {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            <select
+              value={filters.sort}
+              onChange={(e) => onPatch({ sort: e.target.value as SortKey })}
+              className={selectClass}
+              aria-label="مرتب‌سازی"
+            >
+              {sortOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
             </select>
           </div>
 
-          <select value={filters.limit} onChange={(e) => onPatch({ limit: Number(e.target.value) })} className={selectClass} aria-label="تعداد در صفحه">
-            {[8, 16, 32, 50].map((n) => <option key={n} value={n}>{n} ردیف</option>)}
+          <select
+            value={filters.limit}
+            onChange={(e) => onPatch({ limit: Number(e.target.value) })}
+            className={selectClass}
+            aria-label="تعداد در صفحه"
+          >
+            {[8, 16, 32, 50].map((n) => (
+              <option key={n} value={n}>
+                {n} ردیف
+              </option>
+            ))}
           </select>
 
           <button
             type="button"
             onClick={onReset}
             disabled={!isFiltered}
-            className={cn('flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
+            className={cn(
+              'flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
               isFiltered
                 ? 'cursor-pointer border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
-                : 'cursor-not-allowed border-slate-200 text-slate-400 dark:border-white/10')}
+                : 'cursor-not-allowed border-slate-200 text-slate-400 dark:border-white/10'
+            )}
           >
             <RotateCcw className="h-3.5 w-3.5" />
             حذف فیلترها
@@ -85,7 +134,10 @@ export default function DriverFilters({
       </div>
 
       <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-        <span className="font-bold tabular-nums text-blue-600 dark:text-blue-400">{total}</span> راننده مطابق فیلترهای فعلی یافت شد.
+        <span className="font-bold tabular-nums text-blue-600 dark:text-blue-400">
+          {total}
+        </span>{' '}
+        راننده مطابق فیلترهای فعلی یافت شد.
       </p>
     </div>
   );

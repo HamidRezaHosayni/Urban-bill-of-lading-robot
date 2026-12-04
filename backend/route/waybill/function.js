@@ -6,6 +6,7 @@ export const autoStartSchema = z.object({
   gapSeconds: z.coerce.number().min(2).max(120).optional().default(5),
   includeFailed: z.boolean().optional().default(true),
   driverIds: z.array(objectIdSchema).optional(),
+  groupId: objectIdSchema.optional().nullable(),
 });
 
 export const logsQuerySchema = z.object({
@@ -99,7 +100,7 @@ export const mapBotResultToPatch = (result, mode) => {
   const patch = { ...base, lastStage: stage, lastError: err.message || 'خطای نامشخص' };
 
   switch (stage) {
-    // ───── مسدودی واقعی ─────
+    // ───── مسدودی واقعی: خودکار آزاد نمی‌شود + راننده غیرفعال می‌شود ─────
     case 'blocked':
     case 'daily_otp_limit':
     case 'otp_wrong_blocked':
@@ -108,9 +109,10 @@ export const mapBotResultToPatch = (result, mode) => {
         botStatus: 'blocked',
         lockedUntil: err.blockedUntil ? new Date(err.blockedUntil) : minsFromNow(600),
         lockReason: err.blockReason || stage,
+        isActive: false,   // ← تا فعال‌سازی دستی، غیرفعال می‌ماند
       };
 
-    // ───── قفل کوتاه بعد از ثبت موفق ─────
+    // ───── قفل موقت: خودکار آزاد می‌شود ─────
     case 'locked':
       return {
         ...patch,
@@ -119,7 +121,6 @@ export const mapBotResultToPatch = (result, mode) => {
         lockReason: 'post_success',
       };
 
-    // ───── کد هنوز معتبر است ─────
     case 'pending_otp':
       return {
         ...patch,
@@ -130,14 +131,12 @@ export const mapBotResultToPatch = (result, mode) => {
         documentId: err.documentId ? String(err.documentId) : undefined,
       };
 
-    // ───── مهلت کد تمام شد، ولی قفل نمی‌شود ─────
     case 'otp_expired':
       return {
         ...patch, botStatus: 'pending', lastStage: 'otp_window_elapsed',
         otpRequestedAt: null, otpExpiresAt: null,
       };
 
-    // ───── کد اشتباه، بار اول ─────
     case 'otp_wrong':
       return {
         ...patch, botStatus: 'awaiting_otp', lastError: null,
@@ -146,7 +145,6 @@ export const mapBotResultToPatch = (result, mode) => {
         otpExpiresAt: minsFromNow(err.remainingOtpMinutes || 5),
       };
 
-    // ───── خطاهای فنی: بدون قفل، بدون cooldown ─────
     default:
       return {
         ...patch,

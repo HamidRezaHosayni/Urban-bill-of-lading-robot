@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// شناسه MongoDB
+export const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i, 'شناسه راننده نامعتبر است');
+
 export const toEnglishDigits = (value = '') =>
   String(value ?? '')
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
@@ -248,4 +251,14 @@ export const mapExcelRowToDriver = (row) => ({
 
     loadList: parseLoadList(row.loadList),
   },
+});
+
+
+export const bulkIdsSchema = z.object({
+  driverIds: z.array(z.string().regex(/^[a-f\d]{24}$/i, 'شناسه نامعتبر')).min(1, 'حداقل یک راننده انتخاب کنید'),
+});
+
+export const bulkDailyLimitSchema = z.object({
+  driverIds: z.array(z.string().regex(/^[a-f\d]{24}$/i, 'شناسه نامعتبر')).min(1, 'حداقل یک راننده انتخاب کنید'),
+  dailyLimit: z.coerce.number().int('سقف باید عدد صحیح باشد').min(0, 'سقف نمی‌تواند منفی باشد').max(100, 'سقف حداکثر ۱۰۰ ارسال در روز'),
 });
