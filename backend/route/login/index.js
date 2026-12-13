@@ -1,6 +1,8 @@
 import express from 'express';
 import { loginSchema } from './function.js';
 import { findUserByIdentifier, generateLoginToken } from '../../service/login_service.js';
+import { logSuccess, logError } from '../../service/logger_service.js';
+
 
 const router = express.Router();
 
@@ -50,6 +52,15 @@ router.post('/', async (req, res) => {
       maxAge: 7 * 24 * 60 * 60 * 1000, // ۷ روز به میلی‌ثانیه
     });
 
+    await logSuccess({
+      module: 'auth',
+      action: 'login',
+      userId: user._id,
+      userName: `${user.firstName} ${user.lastName}`,
+      message: `کاربر ${user.username} با موفقیت وارد شد.`,
+      ip: req.ip,
+    });
+
     // ۶. ارسال پاسخ موفقیت (فقط اطلاعات غیرحساس کاربر برای نمایش در UI فرانت‌اند)
     res.status(200).json({
       success: true,
@@ -67,6 +78,14 @@ router.post('/', async (req, res) => {
 
   } catch (error) {
     console.error('Login Error:', error);
+
+    await logError({
+      module: 'auth',
+      action: 'login_failed',
+      message: `تلاش ناموفق برای ورود با شناسه ${values.identifier}`,
+      ip: req.ip,
+    });
+    
     res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
   }
 });

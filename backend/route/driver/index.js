@@ -31,6 +31,7 @@ import {
 import { DriverModel } from '../../model/driverModel.js';
 import { DriverGroupModel } from '../../model/driverGroupModel.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
+import { logSuccess } from '../../service/logger_service.js';
 
 const router = express.Router();
 
@@ -81,6 +82,18 @@ router.post('/', authMiddleware, async (req, res) => {
       return res.status(409).json({ success: false, message: 'راننده‌ای با این کد ملی قبلاً ثبت شده است.' });
     }
     const driver = await createDriver(parsed.data, req.user._id);
+
+
+    await logSuccess({
+      module: 'drivers',
+      action: 'create',
+      userId: req.user._id,
+      userName: `${req.user.firstName} ${req.user.lastName}`,
+      message: `راننده جدید با کد ملی ${parsed.data.nationalCode} ثبت شد.`,
+      ip: req.ip,
+    });
+
+
     res.status(201).json({
       success: true,
       message: 'راننده با موفقیت ثبت شد.',

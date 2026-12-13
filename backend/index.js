@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser'; // اضافه شده برای مدیر
 import mainRouter from './route/index.js';
 import { connectDB } from './model/db.js';
 import { startMaintenanceSweeper } from './service/submission_queue.js';
+import { pruneOldLogs } from './service/logger_service.js';
 
 
 dotenv.config();
@@ -29,8 +30,9 @@ app.use(cookieParser()); // Middleware برای خواندن کوکی‌ها
 app.use('/api', mainRouter);
 
 // اتصال به دیتابیس و اجرای سرور
-connectDB().then(() => {
+connectDB().then(async() => {
    // آزادسازی خودکار تایمر OTP و قفل‌های ۱۵ دقیقه‌ای
+  await pruneOldLogs();
   startMaintenanceSweeper(20000);
 
   app.listen(PORT, () => {

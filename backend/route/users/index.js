@@ -13,6 +13,9 @@ import {
   findUserById,
 } from '../../service/userService.js';
 
+import { logSuccess, logWarning } from '../../service/logger_service.js';
+
+
 import { authMiddleware, adminMiddleware } from '../../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -137,6 +140,16 @@ router.put('/:id/status', async (req, res) => {
       return res.status(404).json({ success: false, message: 'کاربر یافت نشد' });
     }
 
+    await logSuccess({
+      module: 'users',
+      action: 'toggle_status',
+      userId: req.user._id,
+      userName: `${req.user.firstName} ${req.user.lastName}`,
+      message: `وضعیت کاربر ${req.params.id} به ${validation.data.isActive ? 'فعال' : 'غیرفعال'} تغییر کرد.`,
+      ip: req.ip,
+      meta: { targetUserId: req.params.id },
+    });
+
     res.status(200).json({
       success: true,
       message: `کاربر ${validation.data.isActive ? 'فعال' : 'غیرفعال'} شد`,
@@ -144,6 +157,14 @@ router.put('/:id/status', async (req, res) => {
     });
   } catch (error) {
     console.error('Error updating status:', error);
+
+   await logError({
+      module: 'user',
+      action: 'toggele_status_Erorr',
+      message: `تلاش ناموفق برای تغییر فعالیت کاربر با شناسه ${values.identifier}`,
+      ip: req.ip,
+    });
+
     res.status(500).json({ success: false, message: error.message });
   }
 });
