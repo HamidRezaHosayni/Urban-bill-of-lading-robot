@@ -36,3 +36,48 @@ export const activateUserById = async (userId) => {
     { new: true }
   );
 };
+
+// دریافت تمام کاربران (برای بخش مدیریت)
+export const getAllUsers = async () => {
+  return await UserModel.find().select('-password').sort({ createdAt: -1 });
+};
+
+// به‌روزرسانی کاربر بر اساس ID
+export const updateUserById = async (userId, updateData) => {
+  return await UserModel.findByIdAndUpdate(
+    userId,
+    { $set: updateData },
+    { new: true, runValidators: true }
+  ).select('-password');
+};
+
+// حذف کاربر بر اساس ID
+export const deleteUserById = async (userId) => {
+  return await UserModel.findByIdAndDelete(userId);
+};
+
+// تغییر وضعیت فعال/غیرفعال کاربر
+export const updateUserStatus = async (userId, isActive) => {
+  return await UserModel.findByIdAndUpdate(
+    userId,
+    { $set: { isActive } },
+    { new: true }
+  ).select('-password');
+};
+
+// آمار کلی کاربران (برای گزارش)
+export const getUserStats = async () => {
+  const total = await UserModel.countDocuments();
+  const active = await UserModel.countDocuments({ isActive: true });
+  const inactive = await UserModel.countDocuments({ isActive: false });
+  const superadmins = await UserModel.countDocuments({ role: 'superadmin' });
+  const admins = await UserModel.countDocuments({ role: 'admin' });
+
+  return {
+    total,
+    active,
+    inactive,
+    superadmins,
+    admins,
+  };
+};

@@ -30,6 +30,15 @@ router.post('/', async (req, res) => {
       return res.status(401).json({ success: false, message: 'رمز عبور اشتباه است.' });
     }
 
+    // ===== بررسی فعال بودن حساب (قبل از ست کردن کوکی) =====
+    if (!user.isActive) {
+      return res.status(403).json({
+        success: false,
+        code: 'ACCOUNT_DISABLED',
+        message: 'حساب کاربری شما غیرفعال است. لطفاً با پشتیبانی تماس بگیرید.',
+      });
+    }
+
     // ۴. تولید توکن JWT
     const token = generateLoginToken(user);
 

@@ -6,6 +6,7 @@ import driverRouter from './driver/index.js';
 import waybillRouter from './waybill/index.js';
 import historyRouter from './history/index.js';
 import driverGroupRouter from './driver-group/index.js';
+import usersRouter from './users/index.js';
 
 
 const router = express.Router();
@@ -18,6 +19,6 @@ router.use('/driver', driverRouter);
 router.use('/waybill', waybillRouter);
 router.use('/history', historyRouter);
 router.use('/driver-group', driverGroupRouter);
-
+router.use('/users', usersRouter);
 
 export default router;

@@ -7,21 +7,38 @@ export const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  withCredentials: true, // <--- این خط حیاتی است: ارسال خودکار کوکی در تمام درخواست‌ها
+  withCredentials: true,
   timeout: 15000,
 });
 
-// اینترسپتور پاسخ برای مدیریت خطاهای احراز هویت (مثلاً منقضی شدن توکن)
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      // اگر توکن نامعتبر بود، اطلاعات کاربر را از لوکال استوریت پاک کن تا هدر آپدیت شود
-      if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
+      const status = error.response?.status;
+      const data = error.response?.data;
+      const message = data?.message || '';
+
+      // ✅ حساب غیرفعال → هدایت به صفحه account-disabled
+      const isDisabled =
+        status === 403 &&
+        (data?.code === 'ACCOUNT_DISABLED' || message.includes('غیرفعال'));
+
+      if (isDisabled) {
+        localStorage.removeItem('user');
+        localStorage.removeItem('token');
+        window.dispatchEvent(new Event('auth-change'));
+        if (!window.location.pathname.startsWith('/account-disabled')) {
+          window.location.href = '/account-disabled';
+        }
+        return Promise.reject(error);
+      }
+
+      // توکن نامعتبر → صفحه لاگین
+      if (status === 401) {
         localStorage.removeItem('user');
         window.dispatchEvent(new Event('auth-change'));
-        // اختیاری: هدایت خودکار به صفحه لاگین
-        window.location.href = '/login'; 
+        window.location.href = '/login';
       }
     }
     return Promise.reject(error);

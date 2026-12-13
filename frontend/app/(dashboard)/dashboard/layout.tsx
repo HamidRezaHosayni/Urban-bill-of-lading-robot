@@ -12,6 +12,7 @@ export interface User {
   lastName: string;
   username: string;
   role: 'admin' | 'user';
+  isActive?: boolean;
 }
 
 export default function DashboardLayout({
@@ -29,19 +30,40 @@ export default function DashboardLayout({
       try {
         const response = await api.get('/auth/me');
         if (response.data.success) {
-          setUser(response.data.user);
-          localStorage.setItem('user', JSON.stringify(response.data.user));
+          const userData = response.data.user;
+          setUser(userData);
+          localStorage.setItem('user', JSON.stringify(userData));
           window.dispatchEvent(new Event('auth-change'));
+
+          // فقط بررسی ساده - بدون redirect پیچیده
+          if (userData.isActive === false) {
+            localStorage.removeItem('user');
+            localStorage.removeItem('token');
+            router.replace('/account-disabled');
+            return;
+          }
         }
       } catch (error: any) {
-        if (error.response?.status === 401) {
-          localStorage.removeItem('user');
-          window.dispatchEvent(new Event('auth-change'));
-          router.push('/login');
-        }
-      } finally {
-        setLoading(false);
+      const status = error.response?.status;
+      const message = error.response?.data?.message || '';
+
+      // ✅ حساب غیرفعال → صفحه account-disabled
+      if (status === 403 && (message.includes('غیرفعال') || error.response?.data?.code === 'ACCOUNT_DISABLED')) {
+        localStorage.removeItem('user');
+        localStorage.removeItem('token');
+        window.dispatchEvent(new Event('auth-change'));
+        router.replace('/account-disabled');
+        return;
       }
+
+      if (status === 401) {
+        localStorage.removeItem('user');
+        window.dispatchEvent(new Event('auth-change'));
+        router.push('/login');
+      }
+    } finally {
+      setLoading(false);
+    }
     };
 
     fetchUserData();
@@ -67,7 +89,6 @@ export default function DashboardLayout({
       />
 
       <div className="flex-1 flex flex-col min-w-0">
-        {/* نوار بالایی موبایل */}
         <header className="lg:hidden sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200 dark:border-white/10 px-4 py-3 flex items-center justify-between shrink-0">
           <button
             onClick={() => setIsMobileMenuOpen(true)}
@@ -91,7 +112,6 @@ export default function DashboardLayout({
           )}
         </header>
 
-        {/* محتوای صفحه */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 relative">
           {loading && (
             <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-50/80 dark:bg-[#04070f]/80 backdrop-blur-sm">
