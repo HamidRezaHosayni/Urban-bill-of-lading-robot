@@ -1,95 +1,47 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
-// زیرمدل تاریخ خرید و انقضای اشتراک
 const subscriptionPeriodSchema = new mongoose.Schema(
   {
-    purchasedAt: {
-      type: Date,
-      default: null,
-    },
-    expiresAt: {
-      type: Date,
-      default: null,
-    },
+    purchasedAt: { type: Date, default: null },
+    expiresAt: { type: Date, default: null },
   },
   { _id: false }
 );
 
 const userSchema = new mongoose.Schema(
   {
-    firstName: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    lastName: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    nationalCode: {
-      type: String,
-      required: true,
-      unique: true,
-      trim: true,
-    },
-    mobile: {
-      type: String,
-      required: true,
-      unique: true,
-      trim: true,
-    },
-    email: {
-      type: String,
-      required: true,
-      unique: true,
-      lowercase: true,
-      trim: true,
-    },
-    username: {
-      type: String,
-      required: true,
-      unique: true,
-      trim: true,
-    },
-    password: {
-      type: String,
-      required: true,
-    },
+    firstName: { type: String, required: true, trim: true },
+    lastName: { type: String, required: true, trim: true },
+    nationalCode: { type: String, required: true, unique: true, trim: true },
+    mobile: { type: String, required: true, unique: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    username: { type: String, required: true, unique: true, trim: true },
+    password: { type: String, required: true },
 
-    // نقش کاربر (superadmin یا admin)
+    // ✅ فقط دو سطح: admin (تیم سیستم) و user (مشتری)
     role: {
       type: String,
-      enum: ['superadmin', 'admin'],
-      default: 'admin',
+      enum: ['admin', 'user'],
+      default: 'user',
     },
 
-    // نوع اشتراک کاربر
-    subscription: {
+    subscription: { type: String, enum: ['bronze', 'silver', 'gold', null], default: null },
+    subscriptionPeriod: { type: subscriptionPeriodSchema, default: null },
+
+    subscriptionPlan: {
       type: String,
-      enum: ['bronze', 'silver', 'gold', null],
+      enum: ['1m', '2m', '3m', '1y', 'unlimited', null],
       default: null,
     },
+    subscriptionActivatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    subscriptionActivatedAt: { type: Date, default: null },
 
-    // تاریخ خرید و تاریخ انقضای اشتراک
-    subscriptionPeriod: {
-      type: subscriptionPeriodSchema,
-      default: null,
-    },
-
-    // وضعیت فعال‌سازی حساب کاربری
-    isActive: {
-      type: Boolean,
-      default: false,
-    },
+    isActive: { type: Boolean, default: false },
   },
-  { 
-    timestamps: true // این خط باعث ایجاد خودکار createdAt و updatedAt می‌شود
-  }
+  { timestamps: true }
 );
 
-// هش کردن پسورد قبل از ذخیره در دیتابیس
 userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) return next();
   try {
@@ -101,7 +53,6 @@ userSchema.pre('save', async function (next) {
   }
 });
 
-// متد برای مقایسه پسورد هنگام ورود
 userSchema.methods.comparePassword = async function (candidatePassword) {
   return await bcrypt.compare(candidatePassword, this.password);
 };

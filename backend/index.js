@@ -6,6 +6,7 @@ import mainRouter from './route/index.js';
 import { connectDB } from './model/db.js';
 import { startMaintenanceSweeper } from './service/submission_queue.js';
 import { pruneOldLogs } from './service/logger_service.js';
+import { startSubscriptionSweeper } from './service/subscription_service.js';
 
 
 dotenv.config();
@@ -34,6 +35,7 @@ connectDB().then(async() => {
    // آزادسازی خودکار تایمر OTP و قفل‌های ۱۵ دقیقه‌ای
   await pruneOldLogs();
   startMaintenanceSweeper(20000);
+  startSubscriptionSweeper(60000); // هر ۶۰ ثانیه انقضاها را بررسی می‌کند
 
   app.listen(PORT, () => {
     console.log(`server is runing ${process.env.BACKEND_URL}`);

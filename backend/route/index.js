@@ -8,6 +8,9 @@ import historyRouter from './history/index.js';
 import driverGroupRouter from './driver-group/index.js';
 import usersRouter from './users/index.js';
 import systemLogsRouter from './system-logs/index.js';
+import paymentRouter from './payment/index.js';
+import subscriptionRouter from './subscription/index.js';
+
 
 
 const router = express.Router();
@@ -22,5 +25,8 @@ router.use('/history', historyRouter);
 router.use('/driver-group', driverGroupRouter);
 router.use('/users', usersRouter);
 router.use('/system-logs', systemLogsRouter);
+router.use('/payment', paymentRouter);
+router.use('/subscription', subscriptionRouter);
+
 
 export default router;

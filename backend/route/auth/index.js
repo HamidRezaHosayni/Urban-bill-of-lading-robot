@@ -3,30 +3,15 @@ import { authMiddleware } from '../../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-// دریافت اطلاعات کاربر لاگین‌شده (با استفاده از کوکی JWT)
+// ─── GET /api/auth/me ───
 router.get('/me', authMiddleware, async (req, res) => {
-  try {
-    const user = req.user;
-    
-    res.json({
-      success: true,
-      user: {
-        _id: user._id,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        username: user.username,
-        email: user.email,
-        mobile: user.mobile,
-        role: user.role,
-        subscription: user.subscription,
-        subscriptionPeriod: user.subscriptionPeriod,
-        isActive: user.isActive,
-      }
-    });
-  } catch (error) {
-    console.error('Get Me Error:', error);
-    res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
-  }
+  res.json({ success: true, user: req.user });
+});
+
+// ─── POST /api/auth/logout ───
+router.post('/logout', (req, res) => {
+  res.clearCookie('auth_token', { path: '/' });
+  res.json({ success: true, message: 'با موفقیت خارج شدید.' });
 });
 
 export default router;
