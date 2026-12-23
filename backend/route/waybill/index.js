@@ -1,18 +1,29 @@
 import express from 'express';
 import { objectIdSchema, autoStartSchema, logsQuerySchema, driverFullName } from './function.js';
-import { getDriverById, getDriverByIdSafe, runSubmissionMaintenance } from '../../service/driver_service.js';
+
+import {
+  getDriverById, getDriverByIdSafe, runSubmissionMaintenance,
+  checkDailySendLimit, dailySendGuard, otpGuard, blockDriver,
+  OTP_MAX_UNFULFILLED, OTP_MAX_WRONG,
+} from '../../service/driver_service.js';
+
 import {
   startAutoQueue, stopQueue, enqueueSingleDriver, getQueueState, resetQueueIfIdle,
 } from '../../service/submission_queue.js';
 import { getSubmissionLogs } from '../../service/submission_service.js';
 import { authMiddleware } from '../../middleware/authMiddleware.js';
 import { getGroupById } from '../../service/driver_group_service.js';
-
+import { logInfo, logWarning } from '../../service/logger_service.js';
 
 const router = express.Router();
 
 router.post('/submit/:driverId', authMiddleware, async (req, res) => {
   try {
+    logInfo(`درخواست ارسال برای راننده ${req.params.driverId}`, {
+      driverId: req.params.driverId,
+      userId: String(req.user._id),
+    });
+
     const idCheck = objectIdSchema.safeParse(req.params.driverId);
     if (!idCheck.success) return res.status(400).json({ success: false, message: 'شناسه نامعتبر است.' });
 
@@ -20,21 +31,27 @@ router.post('/submit/:driverId', authMiddleware, async (req, res) => {
     const driver = await getDriverById(idCheck.data, req.user._id);
     if (!driver) return res.status(404).json({ success: false, message: 'راننده یافت نشد.' });
 
+    logInfo(`راننده ${driver.nationalCode} پیدا شد`, {
+      driverId: String(driver._id),
+      botStatus: driver.botStatus,
+      isActive: driver.isActive,
+      manualOnly: driver.manualOnly,
+      dailySendCount: driver.dailySendCount,
+      dailySendLimit: driver.dailySendLimit,
+    });
+
+    // ─── گاردهای وضعیت ───
     if (!driver.isActive) {
-      return res.status(403).json({
-        success: false,
-        message: 'این راننده غیرفعال است. ابتدا او را فعال کنید.',
-      });
+      return res.status(403).json({ success: false, message: 'این راننده غیرفعال است. ابتدا او را فعال کنید.' });
     }
 
     if (driver.botStatus === 'success') {
       return res.status(409).json({ success: false, message: 'بارنامه قبلاً ثبت نهایی شده است.' });
     }
-    if (['queued', 'running'].includes(driver.botStatus)) {
-      return res.status(409).json({ success: false, message: 'این راننده در صف یا در حال ارسال است.' });
+    if (['queued', 'running', 'verifying'].includes(driver.botStatus)) {
+      return res.status(409).json({ success: false, message: 'این راننده در صف یا در حال پردازش است.' });
     }
 
-    // کد OTP هنوز معتبر → درخواست جدید سهمیه را می‌سوزاند
     if (driver.botStatus === 'awaiting_otp' && driver.otpExpiresAt) {
       const sec = Math.max(0, Math.ceil((new Date(driver.otpExpiresAt) - Date.now()) / 1000));
       if (sec > 0) {
@@ -46,7 +63,6 @@ router.post('/submit/:driverId', authMiddleware, async (req, res) => {
       }
     }
 
-    // مسدودی / قفل واقعی سایت
     if (driver.lockedUntil && new Date(driver.lockedUntil) > new Date()) {
       const sec = Math.ceil((new Date(driver.lockedUntil) - Date.now()) / 1000);
       const isBlock = driver.botStatus === 'blocked';
@@ -59,20 +75,32 @@ router.post('/submit/:driverId', authMiddleware, async (req, res) => {
       });
     }
 
-    // سقف ۳ درخواست بی‌پاسخ در روز
-    if (driver.otpRequestsToday >= driver.otpDailyLimit) {
-      return res.status(429).json({
+    // ─── گارد OTP (فقط unfulfilled و wrong — requests برای ارسال دستی نادیده گرفته می‌شود) ───
+    const g = otpGuard(driver);
+    if (g.counters.unfulfilled >= OTP_MAX_UNFULFILLED) {
+      await blockDriver(driver._id, { reason: 'otp_unfulfilled_limit', message: g.reason });
+      return res.status(429).json({ success: false, message: g.reason, counters: g.counters, needsActivation: true });
+    }
+    if (g.counters.wrong >= OTP_MAX_WRONG) {
+      await blockDriver(driver._id, { reason: 'otp_wrong_twice', message: g.reason });
+      return res.status(429).json({ success: false, message: g.reason, counters: g.counters, needsActivation: true });
+    }
+
+    // ─── گارد manualOnly (فقط برای ارسال خودکار) ───
+    const isManualSubmit = req.body?.mode === 'manual';
+    if (!isManualSubmit && driver.manualOnly) {
+      return res.status(403).json({
         success: false,
-        message: `امروز ${driver.otpRequestsToday} بار کد گرفتید و وارد نکردید. درخواست بعدی حساب را ۱۰ ساعت مسدود می‌کند؛ تا فردا صبر کنید.`,
-        otpRequestsToday: driver.otpRequestsToday, otpDailyLimit: driver.otpDailyLimit,
+        message: 'این راننده در حالت فقط دستی است. باید از طریق دکمه ارسال دستی ثبت شود.',
       });
     }
 
-    const daily = checkDailySendLimit(driver);
+        // ─── گارد سقف ارسال روزانه ───
+    const daily = dailySendGuard(driver);
     if (!daily.allowed) {
       return res.status(429).json({
         success: false,
-        message: `سقف ارسال روزانه این راننده (${daily.limit} بار) پر شده است. از تنظیمات بالا سقف را افزایش دهید یا آمار را صفر کنید.`,
+        message: daily.message,
         dailySendLimit: daily.limit,
         dailySendCount: daily.count,
       });
@@ -86,6 +114,7 @@ router.post('/submit/:driverId', authMiddleware, async (req, res) => {
       message: `«${driverFullName(driver)}» ${outcome.message}`,
       driverId: String(driver._id),
       queue: getQueueState(req.user._id),
+      otpWarning: g.reason,
     });
   } catch (error) {
     console.error('Submit Error:', error);
@@ -141,7 +170,7 @@ router.get('/status/:driverId', authMiddleware, async (req, res) => {
     await runSubmissionMaintenance(req.user._id);
     const driver = await getDriverByIdSafe(idCheck.data, req.user._id);
     if (!driver) return res.status(404).json({ success: false, message: 'راننده یافت نشد.' });
-    res.json({ success: true, driver });
+    res.json({ success: true, driver, otpGuard: otpGuard(driver) });
   } catch (error) {
     res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
   }

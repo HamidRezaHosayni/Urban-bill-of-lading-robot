@@ -15,9 +15,10 @@ export default function AutoSubmitPanel({
   stats: DriverStats;
   busy: boolean;
   groups: DriverGroup[];
-  onStart: (opts: { gapSeconds: number; includeFailed: boolean; groupId: string | null }) => void;
+  onStart: (opts: { gapSeconds: number; includeFailed: boolean; groupId: string | null; alwaysOn: boolean }) => void;
   onStop: () => void;
 }) {
+
   const [gapSeconds, setGapSeconds] = useState(5);
   const [includeFailed, setIncludeFailed] = useState(true);
   const [scope, setScope] = useState<string>('all');
@@ -31,8 +32,14 @@ export default function AutoSubmitPanel({
   const scopeGroup = groups.find((g) => g._id === scope) ?? null;
 
   const handleStart = () => {
-    onStart({ gapSeconds, includeFailed, groupId: scope === 'all' ? null : scope });
+    onStart({
+      gapSeconds,
+      includeFailed,
+      groupId: scope === 'all' ? null : scope,
+      alwaysOn: true,  
+    });
   };
+
 
   return (
     <div className={cn(
@@ -82,6 +89,8 @@ export default function AutoSubmitPanel({
                   className="h-3.5 w-3.5 cursor-pointer accent-cyan-600" />
                 تلاش مجدد ناموفق‌ها
               </label>
+
+             
             </>
           )}
 
@@ -93,8 +102,8 @@ export default function AutoSubmitPanel({
             </button>
           ) : (
             <button type="button" role="switch" aria-checked={false} onClick={handleStart}
-              disabled={busy || eligible === 0}
-              title={eligible === 0 ? 'راننده واجد شرایطی وجود ندارد' : 'شروع ارسال خودکار'}
+              disabled={busy}
+              title="شروع ارسال خودکار"
               className="group flex cursor-pointer items-center gap-2.5 rounded-full border border-slate-300 bg-slate-200/90 p-1.5 pl-4 shadow-inner transition-colors disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-slate-950">
               <span className="flex h-8 w-8 items-center justify-center rounded-full border-t border-white/60 border-b-2 border-b-slate-500 bg-gradient-to-br from-slate-400 to-slate-600 text-white shadow-md transition-transform group-hover:scale-105">
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
@@ -112,21 +121,33 @@ export default function AutoSubmitPanel({
           {queue?.groupName
             ? `در حال ثبت بارنامه برای گروه «${queue.groupName}»`
             : 'در حال ثبت بارنامه برای همه راننده‌ها'}
+            <span className="mr-auto rounded-full bg-cyan-500/20 px-2 py-0.5 text-[10px] font-bold">
+              ⚡ ربات فعال — هر ۶۰ ثانیه رفرش
+            </span>
         </div>
       )}
+
 
       {isOn && (
         <div className="drv-fade space-y-3 border-t border-cyan-200/60 p-4 dark:border-cyan-500/20">
           <div>
             <div className="mb-1.5 flex items-center justify-between text-[11px]">
               <span className="font-medium text-slate-700 dark:text-slate-200">
-                {queue?.current ? `در حال پردازش: ${queue.current.name}` : 'در حال آماده‌سازی راننده بعدی…'}
+                {queue?.current
+                  ? (queue.current.driverId
+                    ? `در حال پردازش: ${queue.current.name}`
+                    : queue.current.name)
+                  : (queue?.alwaysOn ? 'در انتظار راننده واجد شرایط بعدی…' : 'در حال آماده‌سازی راننده بعدی…')}
               </span>
-              <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">{done} / {total}</span>
+              <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                {queue?.alwaysOn ? '∞' : `${done} / ${total}`}
+              </span>
             </div>
-            <div className="h-2.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-950">
-              <div className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-teal-500 transition-all duration-500" style={{ width: `${percent}%` }} />
-            </div>
+            {!queue?.alwaysOn && (
+              <div className="h-2.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-950">
+                <div className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-teal-500 transition-all duration-500" style={{ width: `${percent}%` }} />
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -134,7 +155,7 @@ export default function AutoSubmitPanel({
               { label: 'پیامک ارسال شد', value: queue?.stats.awaiting ?? 0, icon: MessageSquare, color: 'text-emerald-600 dark:text-emerald-400' },
               { label: 'ناموفق', value: queue?.stats.failed ?? 0, icon: AlertTriangle, color: 'text-rose-600 dark:text-rose-400' },
               { label: 'رد شده', value: queue?.stats.skipped ?? 0, icon: Clock, color: 'text-amber-600 dark:text-amber-400' },
-              { label: 'باقی‌مانده', value: queue?.itemsLeft ?? 0, icon: Bot, color: 'text-blue-600 dark:text-blue-400' },
+              { label: queue?.alwaysOn ? 'در صف' : 'باقی‌مانده', value: queue?.itemsLeft ?? 0, icon: Bot, color: 'text-blue-600 dark:text-blue-400' },
             ].map((s) => {
               const Icon = s.icon;
               return (
@@ -154,7 +175,7 @@ export default function AutoSubmitPanel({
       {Boolean(queue?.alerts?.length) && (
         <div className="space-y-2 border-t border-rose-200 bg-rose-50/70 p-4 dark:border-rose-500/25 dark:bg-rose-500/5">
           <p className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
-            <ShieldAlertInline />
+            <AlertTriangle className="h-4 w-4" />
             هشدار بحرانی — ارسال برای این حساب‌ها متوقف شد
           </p>
           {queue!.alerts.map((a) => (
@@ -193,8 +214,4 @@ export default function AutoSubmitPanel({
       )}
     </div>
   );
-}
-
-function ShieldAlertInline() {
-  return <AlertTriangle className="h-4 w-4" />;
 }

@@ -8,6 +8,8 @@ export const URLS = {
   OTP_API: `${BASE_URL}/Barname/Document/IssueDocumentByOtpNew`,
   TRACKING_API: `${BASE_URL}/Barname/Document/showTrackingCode`,
   CAPTCHA_IMAGE: `${BASE_URL}/DNTCaptchaImage/Show`,
+  HISTORY_API: `${BASE_URL}/Barname/History/GetHistoryFirstList`,  // ← اضافه شد
+  HISTORY_PAGE: `${BASE_URL}/Barname/History/History`,  // ← اضافه شد
 };
 
 export const REDIS_KEYS = {
@@ -18,23 +20,22 @@ export const REDIS_KEYS = {
 export const TIMINGS = {
   OTP_VALIDITY_MINUTES: 5,
 
-  // قوانین واقعی سامانه
-  DAILY_OTP_LIMIT: 2,          // ۳ درخواست بی‌پاسخ در روز
-  OTP_WRONG_TOLERANCE: 1,      // یک بار اشتباه بخشیده می‌شود
-  BLOCK_HOURS: 10,             // مسدودی ۱۰ ساعته
+  DAILY_OTP_LIMIT: 2,
+  OTP_WRONG_TOLERANCE: 1,
+  BLOCK_HOURS: 10,
   POST_SUCCESS_LOCK_MINUTES: Number(process.env.BOT_POST_SUCCESS_LOCK ?? 15),
 
   RECORD_TTL_SECONDS: 1800,
 
-  REQUEST_DELAY_MS: 700,
-  DELAY_JITTER_MS: 400,
+  REQUEST_DELAY_MS: 2000,
+  DELAY_JITTER_MS: 1000,
 
-  MAX_RETRIES: 3,              // حداکثر ۳ تلاش برای هر مرحله
-  RETRY_BASE_MS: 1000,
-  RETRY_CAP_MS: 4000,
+  MAX_RETRIES: 3,
+  RETRY_BASE_MS: 2000,
+  RETRY_CAP_MS: 8000,
 
-  HTTP_TIMEOUT_MS: 30000,
-  CAPTCHA_TIMEOUT_MS: 25000,
+  HTTP_TIMEOUT_MS: 90000,
+  CAPTCHA_TIMEOUT_MS: 45000,
 };
 
 export const CAPTCHA_TYPE = 1;

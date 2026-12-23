@@ -45,13 +45,14 @@ export function useSubmissionQueue(onProgress?: () => void) {
     };
   }, [queue?.running, fetchState]);
 
-    const start = useCallback(async (opts: { gapSeconds: number; includeFailed: boolean; groupId?: string | null }) => {
+  const start = useCallback(async (opts: { gapSeconds: number; includeFailed: boolean; groupId?: string | null }) => {
     setBusy(true);
     try {
       const res = await api.post('/waybill/auto/start', {
         gapSeconds: opts.gapSeconds,
         includeFailed: opts.includeFailed,
         groupId: opts.groupId ?? null,
+        alwaysOn: true,  // ← اضافه شد
       });
       setQueue(res.data.queue);
       doneRef.current = 0;

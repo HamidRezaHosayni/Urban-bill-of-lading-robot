@@ -1,5 +1,5 @@
 // ============================================================
-// http-client.js — بدون agent سفارشی (سازگار با cookiejar-support)
+// http-client.js — timeout داینامیک برای endpoint ثبت
 // ============================================================
 
 import { createRequire } from 'module';
@@ -26,7 +26,6 @@ export function createHttpClient(useAjaxHeaders = false) {
   const jar = new CookieJar();
   const headers = useAjaxHeaders ? { ...AJAX_HEADERS } : { ...DEFAULT_HEADERS };
 
-  // ⚠️ httpAgent / httpsAgent سفارشی نگذارید — cookiejar-support خودش agent می‌سازد
   const instance = axios.create({
     timeout: TIMINGS.HTTP_TIMEOUT_MS,
     headers,
@@ -70,7 +69,14 @@ export async function httpGet(client, url, customHeaders = {}) {
   return await client.get(url, { headers: customHeaders });
 }
 
-export async function httpPost(client, url, data, customHeaders = {}) {
+export async function httpPost(client, url, data, customHeaders = {}, timeout = null) {
   log('HTTP-POST', url, null, 'request');
-  return await client.post(url, data, { headers: customHeaders });
+  
+  // timeout خاص برای endpoint ثبت (90 ثانیه)
+  const finalTimeout = timeout || (url.includes('UpdateRegisterNewOld') ? 90000 : TIMINGS.HTTP_TIMEOUT_MS);
+  
+  return await client.post(url, data, { 
+    headers: customHeaders,
+    timeout: finalTimeout
+  });
 }

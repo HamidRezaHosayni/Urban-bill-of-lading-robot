@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useFormik } from 'formik';
 import { toast } from 'sonner';
 import {
-  CheckCircle2, Loader2, MapPin, Package, RotateCcw, Send,
+  CheckCircle2, Clock, Download, Loader2, MapPin, Package, RotateCcw, Send,
   ShieldCheck, Truck, UserPlus, Users, Wallet, X,
 } from 'lucide-react';
 import { api } from '@/services/api';
@@ -16,6 +16,9 @@ import type { DriverFormMode } from './driverFormSchema';
 import FormField from './FormField';
 import FormSection from './FormSection';
 import LoadListEditor from './LoadListEditor';
+import PlateInput from './PlateInput';
+import CityAutocomplete from './CityAutocomplete';
+import { findPackTypeIdByName } from './packTypeUtils';
 
 function MapSkeleton() {
   return (
@@ -44,6 +47,7 @@ export default function DriverForm({
 }: DriverFormProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const submitCountRef = useRef(0);
+  const [fetching, setFetching] = useState(false);
 
   const formik = useFormik<DriverFormValues>({
     initialValues: initialValues ?? createEmptyDriverValues(),
@@ -61,9 +65,8 @@ export default function DriverForm({
           await api.put(`/driver/${driverId}`, payload);
           toast.success('اطلاعات راننده به‌روزرسانی شد.');
         } else {
-          // حالت ارسال: ذخیره ویرایش‌ها سپس ورود به صف ربات
           await api.put(`/driver/${driverId}`, payload);
-          const res = await api.post(`/waybill/submit/${driverId}`, {});
+          const res = await api.post(`/waybill/submit/${driverId}`, { mode: 'manual' });
           toast.success(res.data?.message || 'در صف ارسال بارنامه قرار گرفت.');
         }
 
@@ -105,11 +108,112 @@ export default function DriverForm({
     }
   }, [formik.submitCount, formik.errors]);
 
-  const mapError = (key: 'source' | 'destination') => {
-    const touched = getIn(formik.touched, `${key}.coordinates`);
-    const error = getIn(formik.errors, `${key}.coordinates`);
-    return touched && typeof error === 'string' ? error : undefined;
+  // ─── Handler برای گرفتن اطلاعات از سامانه ───
+  const handleFetchFromSamaneh = async () => {
+    if (!formik.values.nationalCode || !formik.values.password) {
+      toast.error('لطفاً کد ملی و رمز عبور سامانه را وارد کنید.');
+      return;
+    }
+
+    setFetching(true);
+    try {
+      const res = await api.post(
+        '/driver/fetch-from-samaneh',
+        {
+          nationalCode: formik.values.nationalCode,
+          password: formik.values.password,
+        },
+        {
+          timeout: 60000, // ← اضافه شد: 60 ثانیه timeout
+        }
+      );
+
+      if (res.data?.success && res.data?.data) {
+        const data = res.data.data;
+
+        // ساخت مختصات از lat/lng دریافتی
+        const sourceCoords = data.sourceLat && data.sourceLng
+          ? [{ lat: Number(data.sourceLat), lng: Number(data.sourceLng) }]
+          : formik.values.source.coordinates;
+
+        const destCoords = data.destLat && data.destLng
+          ? [{ lat: Number(data.destLat), lng: Number(data.destLng) }]
+          : formik.values.destination.coordinates;
+
+        formik.setValues({
+          ...formik.values,
+          senderFirstName: data.senderFirstName || formik.values.senderFirstName,
+          senderLastName: data.senderLastName || formik.values.senderLastName,
+          receiverFirstName: data.receiverFirstName || formik.values.receiverFirstName,
+          receiverLastName: data.receiverLastName || formik.values.receiverLastName,
+          driverFirstName: data.driverFirstName || formik.values.driverFirstName,
+          driverLastName: data.driverLastName || formik.values.driverLastName,
+          driverNationalCode: data.driverNationalCode || formik.values.driverNationalCode,
+          t1: data.t1,
+          t2: data.t2,
+          t3: data.t3,
+          t4: data.t4,
+          value: String(data.value) || formik.values.value,
+          source: {
+            ...formik.values.source,
+            cityName: data.sourceCityName || formik.values.source.cityName,
+            address: data.sourceAddress || formik.values.source.address,
+            cityId: 0,
+            coordinates: sourceCoords,
+          },
+          destination: {
+            ...formik.values.destination,
+            cityName: data.destCityName || formik.values.destination.cityName,
+            address: data.destAddress || formik.values.destination.address,
+            cityId: 0,
+            coordinates: destCoords,
+          },
+        });
+
+
+     // پر کردن لیست کالاها
+      if (data.loadList && Array.isArray(data.loadList) && data.loadList.length > 0) {
+
+        const formattedLoadList = data.loadList.map((item: Record<string, unknown>, index: number) => {
+          const packTypeName = String(item.PackTypeName || '');
+          let packTypeId = String(item.PackTypeId || '');
+
+          // ✅ اگر بک‌اند PackTypeId را خالی فرستاده، در فرانت تبدیل کن
+          if (!packTypeId && packTypeName) {
+            packTypeId = findPackTypeIdByName(packTypeName);
+          }
+
+          return {
+            ID: String(index + 1),
+            ProductId: String(item.ProductId || ''),
+            Name: String(item.Name || ''),
+            Wheight: String(item.Wheight || '0'),
+            PackTypeId: packTypeId,
+            PackTypeName: packTypeName,
+            BoxNum: String(item.BoxNum || '1'),
+            Description: String(item.Description || ''),
+          };
+        });
+        formik.setFieldValue('loadList', formattedLoadList);
+        toast.success(`${formattedLoadList.length} کالا به‌صورت خودکار اضافه شد.`);
+      }
+
+        toast.success('اطلاعات با موفقیت از سامانه دریافت شد.');
+      }
+      else {
+        toast.error(res.data?.message || 'خطا در دریافت اطلاعات.');
+      }
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'خطا در دریافت اطلاعات از سامانه.');
+    } finally {
+      setFetching(false);
+    }
   };
+
+    const mapError = (key: 'source' | 'destination') => {
+      // فعلاً خطای coordinates را نمایش نده (چون اختیاری است)
+      return undefined;
+    };
 
   const pointsBadge = (key: 'source' | 'destination') =>
     formik.values[key].coordinates.length > 0 ? `${formik.values[key].coordinates.length} نقطه` : undefined;
@@ -133,6 +237,30 @@ export default function DriverForm({
               : 'خالی بگذارید تا رمز فعلی راننده حفظ شود'}
           />
         </div>
+
+        {/* دکمه گرفتن اطلاعات از سامانه */}
+        {mode === 'create' && (
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              onClick={handleFetchFromSamaneh}
+              disabled={fetching || !formik.values.nationalCode || !formik.values.password}
+              className="flex cursor-pointer items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"
+            >
+              {fetching ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  در حال دریافت...
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" />
+                  گرفتن اطلاعات از سامانه
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </FormSection>
 
       <FormSection title="مشخصات راننده" icon={UserPlus} iconColor="text-cyan-600 dark:text-cyan-400">
@@ -169,10 +297,22 @@ export default function DriverForm({
       <FormSection title="مبدأ بارگیری" icon={MapPin} iconColor="text-emerald-600 dark:text-emerald-400" badge={pointsBadge('source')}>
         <div className="space-y-3">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <FormField formik={formik} name="source.address" label="آدرس کامل" placeholder="تهران، ونک، خیابان..." className="md:col-span-2" />
-            <FormField formik={formik} name="source.cityName" label="نام شهر" placeholder="تهران" />
-            <FormField formik={formik} name="source.cityId" label="شناسه شهر (cityId)" format="digits" placeholder="1" />
-            <FormField formik={formik} name="source.postalCode" label="کد پستی" format="digits" maxLength={10} placeholder="1234567890" className="md:col-span-2" />
+            <CityAutocomplete
+              label="جستجوی شهر مبدأ"
+              value={formik.values.source.cityName}
+              onChange={(data) => {
+
+                formik.setFieldValue('source.cityName', data.cityName);
+                formik.setFieldValue('source.address', data.address);
+                formik.setFieldValue('source.coordinates', data.coordinates);
+                formik.setFieldValue('source.cityId', 0);
+                formik.setFieldTouched('source.cityName', true, false);
+                formik.setFieldTouched('source.address', true, false);
+                formik.setFieldTouched('source.coordinates', true, false);
+              }}
+              placeholder="مثلاً: تهران ونک"
+            />
+            <FormField formik={formik} name="source.postalCode" label="کد پستی" format="digits" maxLength={10} placeholder="1234567890" />
           </div>
           <LocationPicker
             label="انتخاب نقطه یا محدوده مبدأ روی نقشه"
@@ -189,10 +329,21 @@ export default function DriverForm({
       <FormSection title="مقصد تخلیه" icon={MapPin} iconColor="text-rose-600 dark:text-rose-400" badge={pointsBadge('destination')}>
         <div className="space-y-3">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <FormField formik={formik} name="destination.address" label="آدرس کامل" placeholder="تهران، سرسبز، ایستگاه مترو..." className="md:col-span-2" />
-            <FormField formik={formik} name="destination.cityName" label="نام شهر" placeholder="تهران" />
-            <FormField formik={formik} name="destination.cityId" label="شناسه شهر (cityId)" format="digits" placeholder="14" />
-            <FormField formik={formik} name="destination.postalCode" label="کد پستی" format="digits" maxLength={10} placeholder="1234567890" className="md:col-span-2" />
+            <CityAutocomplete
+              label="جستجوی شهر مقصد"
+              value={formik.values.destination.cityName}
+              onChange={(data) => {
+                formik.setFieldValue('destination.cityName', data.cityName);
+                formik.setFieldValue('destination.address', data.address);
+                formik.setFieldValue('destination.coordinates', data.coordinates);
+                formik.setFieldValue('destination.cityId', 0);
+                formik.setFieldTouched('destination.cityName', true, false);
+                formik.setFieldTouched('destination.address', true, false);
+                formik.setFieldTouched('destination.coordinates', true, false);
+              }}
+              placeholder="مثلاً: اصفهان"
+            />
+            <FormField formik={formik} name="destination.postalCode" label="کد پستی" format="digits" maxLength={10} placeholder="1234567890" />
           </div>
           <LocationPicker
             label="انتخاب نقطه یا محدوده مقصد روی نقشه"
@@ -206,14 +357,9 @@ export default function DriverForm({
         </div>
       </FormSection>
 
+
       <FormSection title="اطلاعات پلاک خودرو" icon={Truck} iconColor="text-blue-600 dark:text-blue-400">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-          <FormField formik={formik} name="t1" label="عدد ۱" format="digits" maxLength={2} placeholder="16" />
-          <FormField formik={formik} name="t2" label="حرف / کد" dir="ltr" maxLength={3} placeholder="32" />
-          <FormField formik={formik} name="t3" label="عدد ۲" format="digits" maxLength={3} placeholder="21" />
-          <FormField formik={formik} name="t4" label="کد ایران" format="digits" maxLength={3} placeholder="297" />
-          <FormField formik={formik} name="truckId" label="شناسه کامیون" format="digits" placeholder="16" />
-        </div>
+        <PlateInput formik={formik} />
       </FormSection>
 
       <FormSection title="اطلاعات مالی" icon={Wallet} iconColor="text-emerald-600 dark:text-emerald-400">
@@ -222,6 +368,24 @@ export default function DriverForm({
           <FormField formik={formik} name="preRent" label="پیش‌کرایه" format="money" placeholder="0" />
           <FormField formik={formik} name="postRent" label="پس‌کرایه" format="money" placeholder="5,000,000" />
           <FormField formik={formik} name="value" label="ارزش بار" format="money" placeholder="100,000,000" />
+        </div>
+      </FormSection>
+      <FormSection title="اطلاعات حمل" icon={Clock} iconColor="text-orange-600 dark:text-orange-400">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <FormField
+            formik={formik}
+            name="shippingStartDate"
+            label="تاریخ شروع حمل"
+            placeholder="1405/09/30"
+            hint="فرمت: YYYY/MM/DD"
+          />
+          <FormField
+            formik={formik}
+            name="shippingStartTime"
+            label="ساعت شروع حمل"
+            placeholder="16:14"
+            hint="فرمت: HH:MM"
+          />
         </div>
       </FormSection>
 

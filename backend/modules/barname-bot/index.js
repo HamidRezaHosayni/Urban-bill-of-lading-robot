@@ -15,24 +15,349 @@ import {
   tehranDayInfo, hoursFromNow,
 } from './utils.js';
 
+import { readFileSync, existsSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+
+
 const isInfraStatus = (s) => s === 503 || s === 408 || s === 502 || s === 504;
 const isNetError = (e) => ['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EAI_AGAIN', 'ENOTFOUND', 'ERR_BAD_RESPONSE'].includes(e?.code);
 const shouldRetryAny = (r) => isInfraStatus(r?.status) || isNetError(r) || r?.name === 'Error';
 
+// ═══════════════════════════════════════════════
+// توابع کمکی برای استخراج لیست کالاها
+// ═══════════════════════════════════════════════
+
+const __filename_bot = fileURLToPath(import.meta.url);
+const __dirname_bot = dirname(__filename_bot);
+const productsPath = join(__dirname_bot, '../../data/products.json');
+
+
+const citiesPath = join(__dirname_bot, '../../data/cities.json');
+
+let citiesCache = null;
+
+const loadCitiesForLookup = () => {
+  if (!citiesCache) {
+    try {
+      if (existsSync(citiesPath)) {
+        citiesCache = JSON.parse(readFileSync(citiesPath, 'utf-8'));
+        console.log(`✅ Cities cache loaded: ${citiesCache.provinces?.length || 0} provinces`);
+      }
+    } catch (error) {
+      console.error('❌ Error loading cities cache:', error.message);
+    }
+  }
+  return citiesCache;
+};
+
+// پیدا کردن مختصات شهر از cities.json
+const findCityCoords = (cityName) => {
+  if (!cityName) return null;
+  const data = loadCitiesForLookup();
+  if (!data?.provinces) return null;
+
+  const target = cityName.toLowerCase().trim();
+
+  // جستجوی دقیق
+  for (const province of data.provinces) {
+    for (const city of province.cities || []) {
+      if (city.name.toLowerCase() === target && city.lat && city.lng) {
+        return { lat: city.lat, lng: city.lng };
+      }
+    }
+  }
+
+  // جستجوی partial (شامل)
+  for (const province of data.provinces) {
+    for (const city of province.cities || []) {
+      const cityNameLower = city.name.toLowerCase();
+      if (
+        (cityNameLower.includes(target) || target.includes(cityNameLower)) &&
+        city.lat && city.lng
+      ) {
+        return { lat: city.lat, lng: city.lng };
+      }
+    }
+  }
+
+  return null;
+};
+
+// Decode کردن HTML entities (مثل &#x633; → س)
+const decodeHtmlEntities = (str) => {
+  if (!str) return '';
+  return str
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      try { return String.fromCodePoint(parseInt(hex, 16)); }
+      catch { return ''; }
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      try { return String.fromCodePoint(parseInt(dec, 10)); }
+      catch { return ''; }
+    })
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+
+let productsCache = null;
+
+const loadProductsForMatching = () => {
+  if (!productsCache) {
+    try {
+      if (existsSync(productsPath)) {
+        const content = readFileSync(productsPath, 'utf-8');
+        productsCache = JSON.parse(content);
+        console.log(`✅ Products cache loaded: ${productsCache.length} products`);
+      }
+    } catch (error) {
+      console.error('❌ Error loading products cache:', error.message);
+    }
+  }
+  return productsCache || [];
+};
+
+const findProductIdByName = (productName) => {
+  if (!productName) return '';
+  
+  const products = loadProductsForMatching();
+  const nameLower = productName.toLowerCase().trim();
+  
+  // جستجوی دقیق
+  const exactMatch = products.find(p => p.name.toLowerCase() === nameLower);
+  if (exactMatch) return String(exactMatch.id);
+  
+  // جستجوی partial (شامل)
+  const partialMatch = products.find(p => p.name.toLowerCase().includes(nameLower));
+  if (partialMatch) return String(partialMatch.id);
+  
+  // جستجوی معکوس
+  const reverseMatch = products.find(p => nameLower.includes(p.name.toLowerCase()));
+  if (reverseMatch) return String(reverseMatch.id);
+  
+  return '';
+};
+
+
+// ═══════════════════════════════════════════════
+// نگاشت حرف پلاک به کد (مطابق سامانه)
+// ═══════════════════════════════════════════════
+const LETTER_TO_CODE = {
+  'الف': 1, 'ب': 2, 'پ': 3, 'ت': 4, 'ث': 5, 'ج': 6, 'چ': 7, 'ح': 8, 'خ': 9,
+  'د': 10, 'ذ': 11, 'ر': 12, 'ز': 13, 'ژ': 14, 'س': 15, 'ش': 16, 'ص': 17, 'ض': 18,
+  'ط': 19, 'ظ': 20, 'ع': 21, 'غ': 22, 'ف': 23, 'ق': 24, 'ک': 25, 'گ': 26,
+  'ل': 27, 'م': 28, 'ن': 29, 'و': 30, 'ه': 31, 'ی': 32,
+};
+
+// ═══════════════════════════════════════════════
+// استخراج پلاک از HTML صفحه جزئیات
+// خروجی استاندارد: t2 = کد حرف، t3 = عدد سوم
+// ═══════════════════════════════════════════════
+const extractPlateFromHtml = (html) => {
+  // خروجی: { t1, t2 (کد حرف), t3 (عدد سوم), t4 }
+  const result = { t1: '', t2: '', t3: '', t4: '' };
+  if (!html) return result;
+
+  // ─── روش ۱: input/select با id Part1-4 ───
+  const p1 = html.match(/<input[^>]*id=["']Part1["'][^>]*value=["']([^"']*)["']/i);
+  const p2 = html.match(/<input[^>]*id=["']Part2["'][^>]*value=["']([^"']*)["']/i);
+  const p4 = html.match(/<input[^>]*id=["']Part4["'][^>]*value=["']([^"']*)["']/i);
+
+  let p3Code = '';
+  const selectMatch = html.match(/<select[^>]*id=["']Part3["'][^>]*>([\s\S]*?)<\/select>/i);
+  if (selectMatch) {
+    const optMatch =
+      selectMatch[1].match(/<option[^>]*value=["'](\d+)["'][^>]*selected/i) ||
+      selectMatch[1].match(/<option[^>]*selected[^>]*value=["'](\d+)["']/i);
+    if (optMatch) p3Code = optMatch[1];
+  }
+
+  if (p1 || p2 || p4 || p3Code) {
+    result.t1 = p1 ? p1[1].trim() : '';
+    result.t4 = p4 ? p4[1].trim() : '';
+    result.t2 = p3Code;                    // Part3 = کد حرف
+    result.t3 = p2 ? p2[1].trim() : '';    // Part2 = عدد سوم
+    return result;
+  }
+
+  // ─── روش ۲: استخراج از متن (اگر input نبود) ───
+  const pelakSection = html.match(/مشخصات پلاک[\s\S]{0,3000}/i);
+  const area = pelakSection ? pelakSection[0] : html;
+
+  // حرف پلاک
+  const letterMatch = area.match(/>([اآبپتثجچحخدذرزژسشصضطظعغفقکگلمنوهی])</);
+  if (letterMatch) {
+    const code = LETTER_TO_CODE[letterMatch[1]];
+    if (code) result.t2 = String(code);
+  }
+
+  // اعداد پلاک
+  const numbers = [];
+  const numRegex = />(\d{1,3})</g;
+  let m;
+  while ((m = numRegex.exec(area)) !== null) {
+    numbers.push(m[1]);
+  }
+  for (const num of numbers) {
+    if (num.length === 2 && !result.t1) result.t1 = num;
+    else if (num.length === 3 && !result.t4) result.t4 = num;
+    else if (!result.t3) result.t3 = num;
+  }
+
+  return result;
+};
+
+
+
+const parseLoadListFromHtml = (html) => {
+  const loadList = [];
+
+  if (!html) return loadList;
+
+  // الگوی جدول کالاها: ستون‌ها = نام کالا | نوع بسته‌بندی | تعداد بسته | وزن (تن)
+  // نکته: وزن ممکن است در <th> باشد نه <td>
+  const findLoadTable = (htmlContent) => {
+    // روش ۱: جستجوی جدولی که هدر «نام کالا» دارد
+    const tableRegex = /<table[^>]*>([\s\S]*?)<\/table>/gi;
+    let tableMatch;
+
+    while ((tableMatch = tableRegex.exec(htmlContent)) !== null) {
+      const tableHtml = tableMatch[1];
+
+      // بررسی آیا این جدول کالاها است
+      const headerText = decodeHtmlEntities(
+        tableHtml.replace(/<[^>]*>/g, ' ').toLowerCase()
+      );
+
+      if (
+        (headerText.includes('نام کالا') || headerText.includes('وزن')) &&
+        (headerText.includes('بسته') || headerText.includes('تعداد'))
+      ) {
+        return tableHtml;
+      }
+    }
+    return null;
+  };
+
+  const extractRows = (tableHtml) => {
+    // استخراج tbody اگر وجود دارد، وگرنه کل جدول
+    const tbodyMatch = tableHtml.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/i);
+    const bodyContent = tbodyMatch ? tbodyMatch[1] : tableHtml;
+
+    const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    let rowMatch;
+    const rows = [];
+
+    while ((rowMatch = rowRegex.exec(bodyContent)) !== null) {
+      const rowHtml = rowMatch[1];
+
+      // فقط ردیف‌هایی که حداقل یک <td> دارند (ردیف‌های داده، نه هدر)
+      if (!/<td/i.test(rowHtml)) continue;
+
+      // استخراج سلول‌ها (هم <td> و هم <th>)
+      const cellRegex = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi;
+      const cells = [];
+      let cellMatch;
+
+      while ((cellMatch = cellRegex.exec(rowHtml)) !== null) {
+        const rawText = cellMatch[1].replace(/<[^>]*>/g, ' ');
+        const decoded = decodeHtmlEntities(rawText);
+        cells.push(decoded);
+      }
+
+      if (cells.length >= 1 && cells[0]) {
+        rows.push(cells);
+      }
+    }
+    return rows;
+  };
+
+  const tableHtml = findLoadTable(html);
+
+  if (tableHtml) {
+    const rows = extractRows(tableHtml);
+
+    for (const cells of rows) {
+      // ترتیب ستون‌ها: نام کالا | نوع بسته‌بندی | تعداد بسته | وزن
+      const name = cells[0] || '';
+      const packTypeName = cells[1] || '';
+      const boxNum = cells[2] || '1';
+      const weight = cells[3] || '0';
+
+      if (!name) continue;
+
+      loadList.push({
+        Name: name,
+        PackTypeName: packTypeName,  // ← نام بسته‌بندی برای نمایش
+        PackTypeId: '',  // ← کد بسته‌بندی (مدیر باید پر کند)
+        BoxNum: String(boxNum).replace(/[^\d]/g, '') || '1',
+        Wheight: String(weight).replace(/[^\d.]/g, '') || '0',
+        ProductId: findProductIdByName(name),
+        Description: '',
+      });
+    }
+  }
+
+  return loadList;
+};
+
 async function extractCookies(client, url = BASE_URL) {
   try {
-    const jar = client.defaults.jar;
-    if (!jar) return '';
-    const host = new URL(url).hostname;
-    const all = await jar.getAllCookies();
-    const map = new Map();
-    for (const c of all) {
-      const domain = String(c.domain || '').replace(/^\./, '');
-      if (!domain || host === domain || host.endsWith(`.${domain}`)) map.set(c.key, `${c.key}=${c.value}`);
+    const jar = client?.defaults?.jar;
+    if (!jar) {
+      log('Cookies', 'jar روی کلاینت وجود ندارد', null, 'error');
+      return '';
     }
-    return [...map.values()].join('; ');
+
+    // روش ۱: getCookieStringSync (سریع‌ترین و مطمئن‌ترین — در تست کار کرد)
+    if (typeof jar.getCookieStringSync === 'function') {
+      const str = jar.getCookieStringSync(url);
+      if (str && str.trim()) {
+        const count = str.split('; ').length;
+        log('Cookies', `getCookieStringSync: ${count} کوکی`, null, 'success');
+        return str;
+      }
+    }
+
+    // روش ۲: getCookies با callback (fallback)
+    if (typeof jar.getCookies === 'function') {
+      const all = await new Promise((resolve, reject) => {
+        jar.getCookies(url, (err, cookies) => {
+          if (err) reject(err);
+          else resolve(cookies || []);
+        });
+      });
+
+      if (all.length === 0) {
+        log('Cookies', 'getCookies: jar خالی است', null, 'warning');
+        return '';
+      }
+
+      const host = new URL(url).hostname;
+      const map = new Map();
+      for (const c of all) {
+        const domain = String(c.domain || '').replace(/^\./, '');
+        if (!domain || host === domain || host.endsWith(`.${domain}`)) {
+          map.set(c.key, `${c.key}=${c.value}`);
+        }
+      }
+      const out = [...map.values()].join('; ');
+      if (out) log('Cookies', `getCookies: ${map.size} کوکی`, null, 'success');
+      else log('Cookies', 'getCookies: هیچ کوکی منطبق یافت نشد', { host }, 'warning');
+      return out;
+    }
+
+    log('Cookies', 'هیچ متد خواندن کوکی در jar موجود نیست', null, 'error');
+    return '';
   } catch (e) {
-    log('Cookies', 'خطا در استخراج کوکی', e.message, 'warning');
+    log('Cookies', 'خطا در استخراج کوکی', e.message, 'error');
     return '';
   }
 }
@@ -168,7 +493,7 @@ export async function registerInitial(userData) {
     }
 
     const loginHtml = loginPage.data;
-    const loginCsrf = extractFromHtml(loginHtml, 'RequestVerificationToken');
+    let loginCsrf = extractFromHtml(loginHtml, 'RequestVerificationToken');
     const loginCapText = extractFromHtml(loginHtml, 'DNTCaptchaText');
     const loginCapToken = extractFromHtml(loginHtml, 'DNTCaptchaToken');
     const loginCapImg = extractCaptchaImageUrl(loginHtml);
@@ -180,7 +505,7 @@ export async function registerInitial(userData) {
     const solvedLogin = await solveCaptcha(loginCapImg, 'login');
     await humanDelay(TIMINGS.REQUEST_DELAY_MS, TIMINGS.DELAY_JITTER_MS);
 
-    // ───────── ۶) POST لاگین (۳ تلاش) ─────────
+    // ─── تعریف loginPayload ───
     const loginPayload = new URLSearchParams({
       NationalCode: nationalCode,
       Password: password,
@@ -190,18 +515,58 @@ export async function registerInitial(userData) {
       RequestVerificationToken: loginCsrf,
       CapType: String(CAPTCHA_TYPE),
     });
+    
 
-    const loginTry = await withRetry(
-      () => httpPost(client, URLS.LOGIN_API, loginPayload.toString(), {
-        RequestVerificationToken: loginCsrf, Referer: URLS.LOGIN_PAGE,
-      }),
-      { attempts: TIMINGS.MAX_RETRIES, label: 'LoginPost', shouldRetry: shouldRetryAny }
-    );
 
-    const loginRes = loginTry.value;
+    // ───────── ۶) POST لاگین (۳ تلاش با captcha جدید) ─────────
+
+    let loginRes = null;
+    let loginAttempts = 0;
+
+    for (let attempt = 1; attempt <= TIMINGS.MAX_RETRIES; attempt++) {
+      loginAttempts = attempt;
+      log('Login', `تلاش ${attempt}/${TIMINGS.MAX_RETRIES}`, null, 'info');
+
+      const loginTry = await withRetry(
+        () => httpPost(client, URLS.LOGIN_API, loginPayload.toString(), {
+          RequestVerificationToken: loginCsrf, Referer: URLS.LOGIN_PAGE,
+        }),
+        { attempts: 1, label: 'LoginPost', shouldRetry: shouldRetryAny }
+      );
+
+      loginRes = loginTry.value;
+
+      // اگر 503 یا captcha reject شد، captcha جدید بگیر
+      if (loginRes && (loginRes.status === 503 || 
+          (typeof loginRes.data === 'string' && loginRes.data.includes('کد امنیتی صحیح')))) {
+        log('Login', `تلاش ${attempt} ناموفق — گرفتن captcha جدید`, null, 'warning');
+        
+        // صفحه لاگین را دوباره بگیر
+        const newLoginPage = await httpGet(client, URLS.LOGIN_PAGE);
+        const newCsrf = extractFromHtml(newLoginPage.data, 'RequestVerificationToken');
+        const newCapText = extractFromHtml(newLoginPage.data, 'DNTCaptchaText');
+        const newCapToken = extractFromHtml(newLoginPage.data, 'DNTCaptchaToken');
+        const newCapImg = extractCaptchaImageUrl(newLoginPage.data);
+        
+        if (newCsrf && newCapText && newCapToken && newCapImg) {
+          const newSolved = await solveCaptcha(newCapImg, 'login');
+          loginPayload.set('DNTCaptchaText', newCapText);
+          loginPayload.set('DNTCaptchaInputText', newSolved);
+          loginPayload.set('DNTCaptchaToken', newCapToken);
+          loginPayload.set('RequestVerificationToken', newCsrf);
+          loginCsrf = newCsrf;
+        }
+        
+        await humanDelay(TIMINGS.REQUEST_DELAY_MS * attempt, TIMINGS.DELAY_JITTER_MS);
+        continue;
+      }
+      
+      break;
+    }
+
     if (!loginRes || loginRes.status !== 200) {
       return botError('login', `لاگین ناموفق بود (Status: ${loginRes?.status ?? 'network'}).`,
-        { attempts: loginTry.attempts, ...quotaInfo(freshQuota) });
+        { attempts: loginAttempts, ...quotaInfo(freshQuota) });
     }
 
     const loginData = loginRes.data;
@@ -214,7 +579,6 @@ export async function registerInitial(userData) {
         { retryable: false, ...quotaInfo(freshQuota) });
     }
 
-    await humanDelay(TIMINGS.REQUEST_DELAY_MS, TIMINGS.DELAY_JITTER_MS);
 
     // ───────── ۷) صفحه فرم (۳ تلاش) ─────────
     const formTry = await withRetry(() => httpGet(client, URLS.FORM_PAGE), {
@@ -284,12 +648,12 @@ export async function registerInitial(userData) {
       IsCompanyReceiver: String(barnameData.IsCompanyReceiver ?? false),
     });
 
-    // ───────── ۹) POST ثبت (۳ تلاش — سایت برای این قفل نمی‌کند) ─────────
+    // ───────── ۹) POST ثبت (۳ تلاش با timeout 90s) ─────────
     registerPhase = 'sent';
     const regTry = await withRetry(
       () => httpPost(client, URLS.REGISTER_API, registerPayload.toString(), {
         RequestVerificationToken: formCsrf, Referer: URLS.FORM_PAGE,
-      }),
+      }, 90000),  // timeout 90 ثانیه برای ثبت
       { attempts: TIMINGS.MAX_RETRIES, label: 'RegisterPost', shouldRetry: shouldRetryAny }
     );
     registerPhase = 'answered';
@@ -324,17 +688,89 @@ export async function registerInitial(userData) {
       return botError('register', message, { retryable: false, ...quotaInfo(freshQuota) });
     }
 
+
+
+
+
+
+
+
     const documentId = inner.obj?.id;
+    const isOtpNeeded = inner.obj?.isOtpNeeded !== false;
+
     if (!documentId) {
-      return botError('register', 'شناسه سند از سرور دریافت نشد.',
-        { ambiguous: true, ...quotaInfo(freshQuota) });
+      return botError('register', 'شناسه سند از سرور دریافت نشد.', {
+        ambiguous: true, ...quotaInfo(freshQuota),
+      });
     }
 
-    // ───────── ۱۰) ذخیره session ─────────
     const sessionCookies = await extractCookies(client, BASE_URL);
+    if (!sessionCookies) log('registerInitial', '⚠️ کوکی‌ها خالی هستند', null, 'warning');
+
+    // ═════════ شاخه ۱: نیاز به OTP ندارد → همان‌جا نهایی ═════════
+    if (!isOtpNeeded) {
+      let trackingCode = '';
+      try {
+        const tr = await httpPost(client, URLS.TRACKING_API,
+          new URLSearchParams({ id: String(documentId) }).toString(),
+          { RequestVerificationToken: formCsrf, Referer: URLS.FORM_PAGE });
+        if (tr.status === 200) {
+          const raw = tr.data;
+          if (typeof raw === 'string') {
+            trackingCode = raw.trim().replace(/^"|"$/g, '');
+            if (trackingCode.startsWith('{') || trackingCode.startsWith('[')) {
+              try {
+                const o = JSON.parse(trackingCode);
+                trackingCode = String(o?.trackingCode ?? o?.data?.obj ?? o?.data ?? '');
+              } catch { /* رشته */ }
+            }
+          } else if (raw && typeof raw === 'object') {
+            trackingCode = String(raw.trackingCode ?? raw.data?.obj ?? raw.data ?? '');
+          }
+          if (trackingCode === '[object Object]') trackingCode = '';
+        }
+      } catch (e) {
+        log('registerInitial', 'کد رهگیری خوانده نشد', e.message, 'warning');
+      }
+
+      const lockMs = TIMINGS.POST_SUCCESS_LOCK_MINUTES * 60000;
+      await saveUserRecord(nationalCode, {
+        nationalCode,
+        mobile: barnameData.driverMobile || barnameData.senderMobile || '',
+        documentId: String(documentId),
+        sessionCookies,
+        formCsrfToken: formCsrf,
+        capType: String(CAPTCHA_TYPE),
+        otpSentAt: '',
+        otpValidityMinutes: TIMINGS.OTP_VALIDITY_MINUTES,
+        createdAt: Date.now(),
+        status: 'completed',
+        trackingCode,
+        isPostSuccessLocked: lockMs > 0,
+        postSuccessLockUntil: lockMs > 0 ? Date.now() + lockMs : '',
+      });
+      await resetQuotaCounters(nationalCode);
+
+      log('registerInitial', 'ثبت بدون OTP نهایی شد', { documentId, trackingCode }, 'success');
+
+      return {
+        success: true,
+        message: 'بارنامه بدون نیاز به کد پیامکی ثبت نهایی شد.',
+        data: {
+          documentId: String(documentId),
+          isOtpNeeded: false,
+          trackingCode,
+          trackingPending: !trackingCode,
+          lockDuration: TIMINGS.POST_SUCCESS_LOCK_MINUTES,
+          ...quotaInfo(freshQuota),
+        },
+      };
+    }
+
+    // ═════════ شاخه ۲: نیاز به OTP دارد ═════════
     await saveUserRecord(nationalCode, {
       nationalCode,
-      mobile: barnameData.senderMobile || barnameData.receiverMobile || '',
+      mobile: barnameData.driverMobile || barnameData.senderMobile || '',
       documentId: String(documentId),
       sessionCookies,
       formCsrfToken: formCsrf,
@@ -347,18 +783,26 @@ export async function registerInitial(userData) {
       postSuccessLockUntil: '',
     });
 
-    log('registerInitial', 'ثبت اولیه موفق', { documentId }, 'success');
+    log('registerInitial', 'ثبت اولیه موفق — منتظر کد پیامکی', { documentId }, 'success');
 
     return {
       success: true,
       message: 'ثبت اولیه موفق بود. پیامک ارسال شد.',
       data: {
         documentId: String(documentId),
-        isOtpNeeded: inner.obj?.isOtpNeeded,
+        isOtpNeeded: true,
         otpValidityMinutes: TIMINGS.OTP_VALIDITY_MINUTES,
         ...quotaInfo(freshQuota),
       },
     };
+
+
+
+
+
+
+
+
 
   } catch (error) {
     log('registerInitial', 'خطای غیرمنتظره', error.message, 'error');
@@ -389,7 +833,15 @@ export async function verifyOtp(otpData) {
     }
 
     const record = await getUserRecord(nationalCode);
+
+
     if (!record) return botError('not_found', 'رکوردی یافت نشد. ابتدا درخواست ثبت ارسال کنید.');
+
+    if (!record.sessionCookies || !String(record.sessionCookies).trim()) {
+      return botError('session_missing',
+        'کوکی نشست ذخیره نشده است؛ ارسال کد ممکن نیست. ثبت اولیه باید دوباره انجام شود.',
+        { retryable: false, documentId: record.documentId });
+    }
 
     const validity = record.otpValidityMinutes || TIMINGS.OTP_VALIDITY_MINUTES;
 
@@ -422,6 +874,14 @@ export async function verifyOtp(otpData) {
         catch (e) { log('verifyOtp', 'خطای کوکی', e.message, 'warning'); }
       }
     }
+
+     console.log('🔍[VERIFY_DEBUG]', {
+      documentId: record.documentId,
+      code,
+      url: URLS.OTP_API,
+      csrf: record.formCsrfToken ? record.formCsrfToken.slice(0, 20) + '...' : 'MISSING',
+      cookiesCount: record.sessionCookies ? record.sessionCookies.split('; ').length : 0,
+    });
 
     const otpRes = await httpPost(client, URLS.OTP_API,
       new URLSearchParams({ docId: record.documentId, code }).toString(),
@@ -512,4 +972,287 @@ export async function verifyOtp(otpData) {
   }
 }
 
+
+// ═══════════════════════════════════════════════
+// گرفتن آخرین بارنامه از سامانه
+// ═══════════════════════════════════════════════
+export async function fetchLastBarname(nationalCode, password) {
+  let phase = 'idle';
+
+  try {
+    await connectRedis();
+
+    if (!nationalCode || !password) {
+      return botError('validation', 'کد ملی و رمز عبور الزامی هستند.');
+    }
+
+    const client = createHttpClient(false);
+
+    // ───────── مرحله ۱: لاگین ─────────
+    phase = 'login';
+    const loginPageTry = await withRetry(() => httpGet(client, URLS.LOGIN_PAGE), {
+      attempts: TIMINGS.MAX_RETRIES,
+      base: TIMINGS.RETRY_BASE_MS,
+      cap: TIMINGS.RETRY_CAP_MS,
+      label: 'LoginPage',
+      shouldRetry: shouldRetryAny,
+    });
+
+    const loginPage = loginPageTry.value;
+    if (!loginPage || loginPage.status !== 200) {
+      return botError('login_page', `دریافت صفحه لاگین ناموفق بود (Status: ${loginPage?.status ?? 'network'}).`);
+    }
+
+    const loginHtml = loginPage.data;
+    let loginCsrf = extractFromHtml(loginHtml, 'RequestVerificationToken');
+    const loginCapText = extractFromHtml(loginHtml, 'DNTCaptchaText');
+    const loginCapToken = extractFromHtml(loginHtml, 'DNTCaptchaToken');
+    const loginCapImg = extractCaptchaImageUrl(loginHtml);
+
+    if (!loginCsrf || !loginCapText || !loginCapToken || !loginCapImg) {
+      return botError('login_page', 'استخراج توکن‌های صفحه لاگین ناموفق بود.');
+    }
+
+    const solvedLogin = await solveCaptcha(loginCapImg, 'login');
+    await humanDelay(TIMINGS.REQUEST_DELAY_MS, TIMINGS.DELAY_JITTER_MS);
+
+    const loginPayload = new URLSearchParams({
+      NationalCode: nationalCode,
+      Password: password,
+      DNTCaptchaText: loginCapText,
+      DNTCaptchaInputText: solvedLogin,
+      DNTCaptchaToken: loginCapToken,
+      RequestVerificationToken: loginCsrf,
+      CapType: String(CAPTCHA_TYPE),
+    });
+
+    const loginTry = await withRetry(
+      () => httpPost(client, URLS.LOGIN_API, loginPayload.toString(), {
+        RequestVerificationToken: loginCsrf,
+        Referer: URLS.LOGIN_PAGE,
+      }),
+      { attempts: TIMINGS.MAX_RETRIES, label: 'LoginPost', shouldRetry: shouldRetryAny }
+    );
+
+    const loginRes = loginTry.value;
+    if (!loginRes || loginRes.status !== 200) {
+      return botError('login', `لاگین ناموفق بود (Status: ${loginRes?.status ?? 'network'}).`);
+    }
+
+    const loginData = loginRes.data;
+    if (typeof loginData === 'object' && loginData !== null && loginData.success !== true) {
+      return botError('login', loginData.message || 'کد ملی یا رمز عبور اشتباه است.', { retryable: false });
+    }
+    if (typeof loginData === 'string' && loginData.includes('ورود به سامانه')) {
+      return botError('login', 'کد ملی، رمز عبور یا کپچا اشتباه است.', { retryable: false });
+    }
+
+    await humanDelay(TIMINGS.REQUEST_DELAY_MS, TIMINGS.DELAY_JITTER_MS);
+
+    // ───────── مرحله ۲: رفتن به صفحه تاریخچه برای گرفتن CSRF token ─────────
+    phase = 'history_page';
+    const historyPageTry = await withRetry(() => httpGet(client, URLS.HISTORY_PAGE), {
+      attempts: TIMINGS.MAX_RETRIES,
+      label: 'HistoryPage',
+      shouldRetry: shouldRetryAny,
+    });
+
+    const historyPage = historyPageTry.value;
+    if (!historyPage || historyPage.status !== 200) {
+      return botError('history_page', `دریافت صفحه تاریخچه ناموفق بود (Status: ${historyPage?.status ?? 'network'}).`);
+    }
+
+    const historyHtml = historyPage.data;
+    const historyCsrf = extractFromHtml(historyHtml, 'RequestVerificationToken');
+
+    if (!historyCsrf) {
+      return botError('history_page', 'استخراج توکن CSRF از صفحه تاریخچه ناموفق بود.');
+    }
+
+    // ───────── مرحله ۳: درخواست به API تاریخچه ─────────
+    phase = 'fetch_history';
+    const historyPayload = {
+      function: 'GetHistoryFirstList',
+      fromDate: '',
+      toDate: '',
+      senderName: '',
+      receiverName: '',
+      driverName: '',
+      driverNationalCode: null,
+      sourceAddress: '',
+      destAddress: '',
+      docNo: '',
+      type: 0,  // بارنامه‌های واقعی
+      irCarTag1: '',
+      irCarTag2: '',
+      irCarTag3: '',
+      irCarTag4: '',
+      freeZoneId: '',
+      freeZoneTwoDigit: '',
+      freeZoneNo: '',
+      HasFreezone: false,
+    };
+
+    const historyRes = await httpPost(
+      client,
+      URLS.HISTORY_API,
+      new URLSearchParams({
+        draw: '1',
+        start: '0',
+        length: '1',  // فقط یک بارنامه (آخرین)
+        data: JSON.stringify([historyPayload]),
+      }).toString(),
+      {
+        RequestVerificationToken: historyCsrf,
+        Referer: URLS.HISTORY_PAGE,
+        'X-Requested-With': 'XMLHttpRequest',
+      }
+    );
+
+    if (!historyRes || historyRes.status !== 200) {
+      return botError('fetch_history', `دریافت تاریخچه ناموفق بود (Status: ${historyRes?.status ?? 'network'}).`);
+    }
+
+    const historyData = historyRes.data;
+    let parsed;
+    try {
+      parsed = typeof historyData === 'string' ? JSON.parse(historyData) : historyData;
+    } catch {
+      return botError('fetch_history', 'پاسخ سرور قابل تحلیل نیست.');
+    }
+
+    // بررسی آیا بارنامه‌ای وجود دارد
+    if (!parsed?.data || !Array.isArray(parsed.data) || parsed.data.length === 0) {
+      return botError('no_barname', 'هیچ بارنامه‌ای برای این کاربر ثبت نشده است. لطفاً اطلاعات را دستی وارد کنید.', { retryable: false });
+    }
+
+    // گرفتن آخرین بارنامه (اولین آیتم)
+    const lastBarname = parsed.data[0];
+
+    // ═══════════ lookup مختصات مبدأ و مقصد از cities.json ═══════════
+    const srcCoords = findCityCoords(lastBarname.sourceCityName);
+    const dstCoords = findCityCoords(lastBarname.destCityName);
+
+    log('fetchLastBarname', `مختصات مبدأ: ${lastBarname.sourceCityName} → ${srcCoords ? `${srcCoords.lat},${srcCoords.lng}` : 'یافت نشد'}`, null, 'info');
+    log('fetchLastBarname', `مختصات مقصد: ${lastBarname.destCityName} → ${dstCoords ? `${dstCoords.lat},${dstCoords.lng}` : 'یافت نشد'}`, null, 'info');
+
+
+
+
+    // ═══════════ ۱) دریافت صفحهٔ جزئیات (فقط برای لیست کالاها — server-rendered) ═══════════
+    let loadList = [];
+    try {
+      const detailRes = await httpPost(
+        client,
+        `${BASE_URL}/Barname/History/RealBarnameDetail`,
+        new URLSearchParams({ id: String(lastBarname.id) }).toString(),
+        {
+          RequestVerificationToken: historyCsrf,
+          Referer: URLS.HISTORY_PAGE,
+        }
+      );
+      if (detailRes && detailRes.status === 200) {
+        loadList = parseLoadListFromHtml(String(detailRes.data || ''));
+        log('fetchLastBarname', `لیست کالاها: ${loadList.length} کالا`, null, 'success');
+        if (loadList.length > 0) {
+          log('fetchLastBarname', `نمونه کالا: ${JSON.stringify(loadList[0])}`, null, 'info');
+        }
+      }
+    } catch (error) {
+      log('fetchLastBarname', `خطا در لیست کالاها: ${error.message}`, null, 'warning');
+    }
+
+    // ═══════════ ۲) دریافت JSON جزئیات (پلاک + همهٔ فیلدها) ═══════════
+    let detail = null;
+    try {
+      const detailJsonRes = await httpGet(
+        client,
+        `${BASE_URL}/Barname/History/GetDailyBarnameDetail?id=${lastBarname.id}`,
+        {
+          RequestVerificationToken: historyCsrf,
+          Referer: URLS.HISTORY_PAGE,
+          'X-Requested-With': 'XMLHttpRequest',
+          Accept: 'application/json, text/javascript, */*; q=0.01',
+        }
+      );
+      if (detailJsonRes && detailJsonRes.status === 200) {
+        const d = typeof detailJsonRes.data === 'string' ? JSON.parse(detailJsonRes.data) : detailJsonRes.data;
+        if (d?.resultCode === 200 && d?.obj) {
+          detail = d.obj;
+          log('fetchLastBarname',
+            `پلاک از API: ${detail.t1} | حرف=${detail.t3} | وسط=${detail.t2} | ایران=${detail.t4}`,
+            null, 'success');
+        }
+      }
+    } catch (error) {
+      log('fetchLastBarname', `خطا در GetDailyBarnameDetail: ${error.message}`, null, 'warning');
+    }
+
+    const src = detail || lastBarname;
+
+    // ═══════════ ۳) ساخت نتیجه — ترتیب دقیقاً مطابق سامانه ═══════════
+    // t1=عدد اول | t2=عدد وسط | t3=کد حرف | t4=کد ایران
+    const result = {
+      senderFirstName: src.senderFirstName || lastBarname.senderFirstName || '',
+      senderLastName: src.senderLastName || lastBarname.senderLastName || '',
+      receiverFirstName: src.receiverFirstName || lastBarname.receiverFirstName || '',
+      receiverLastName: src.receiverLastName || lastBarname.receiverLastName || '',
+      driverFullName: src.driverFullName || lastBarname.driverFullName || '',
+      driverNationalCode: src.driverNationalCode || lastBarname.driverNationalCode || '',
+      t1: String(src.t1 ?? lastBarname.t1 ?? ''),
+      t2: String(src.t2 ?? lastBarname.t2 ?? ''),   // عدد وسط (32)
+      t3: String(src.t3 ?? lastBarname.t3 ?? ''),   // کد حرف (21 = ع)
+      t4: String(src.t4 ?? lastBarname.t4 ?? ''),
+      truckTagType: src.truckTagType ?? lastBarname.truckTagType ?? false,
+      value: String(src.value ?? lastBarname.value ?? '0'),
+      insuranceValue: String(src.insuranceValue ?? lastBarname.insuranceValue ?? '0'),
+      sourceCityName: src.sourceCityName || lastBarname.sourceCityName || '',
+      sourceStateName: src.sourceStateName || lastBarname.sourceStateName || '',
+      sourceAddress: src.sourceAddress || lastBarname.sourceAddress || '',
+      destCityName: src.destCityName || lastBarname.destCityName || '',
+      destStateName: src.destStateName || lastBarname.destStateName || '',
+      destAddress: src.destAddress || lastBarname.destAddress || '',
+      docNo: src.docNo || lastBarname.docNo || '',
+      barnameId: lastBarname.id,
+      sourceLat: srcCoords?.lat || null,
+      sourceLng: srcCoords?.lng || null,
+      destLat: dstCoords?.lat || null,
+      destLng: dstCoords?.lng || null,
+      loadList,
+    };
+
+
+
+
+
+
+    // split driverFullName به firstName و lastName
+    const nameParts = result.driverFullName.split(' ');
+    result.driverFirstName = nameParts[0] || '';
+    result.driverLastName = nameParts.slice(1).join(' ') || '';
+
+    log('fetchLastBarname', 'آخرین بارنامه با موفقیت دریافت شد', { barnameId: result.barnameId }, 'success');
+
+    return {
+      success: true,
+      message: 'اطلاعات آخرین بارنامه با موفقیت دریافت شد.',
+      data: result,
+    };
+
+  } catch (error) {
+    log('fetchLastBarname', 'خطای غیرمنتظره', error.message, 'error');
+    return botError('unexpected', `خطای غیرمنتظره: ${error.message}`, {
+      ambiguous: phase === 'fetch_history',
+      details: { code: error.code || null },
+    });
+  }
+}
+
+
 export { cleanupExpiredRecords } from './redis-manager.js';
+
+export const resetDriverQuota = async (nationalCode) => {
+  await connectRedis();
+  await patchQuota(nationalCode, { blockedUntil: '', blockReason: '' });
+  await resetQuotaCounters(nationalCode);
+};

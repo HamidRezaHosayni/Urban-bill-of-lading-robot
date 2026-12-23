@@ -65,8 +65,10 @@ const barnameDataSchema = new mongoose.Schema({
   IsCompanyReceiver: { type: Boolean, default: false },
 }, { _id: false });
 
+// ─── اضافه شدن 'in_trip' ───
 export const DRIVER_STATUSES = [
-  'pending', 'queued', 'running', 'awaiting_otp', 'success', 'failed', 'locked', 'blocked',
+  'pending', 'queued', 'running', 'awaiting_otp', 'verifying',
+  'success', 'failed', 'locked', 'blocked', 'in_trip',
 ];
 
 const driverSchema = new mongoose.Schema({
@@ -93,21 +95,49 @@ const driverSchema = new mongoose.Schema({
   attemptCount: { type: Number, default: 0 },
   lastAttemptAt: { type: Date, default: null },
 
-  // سهمیه OTP
+  // سهمیه OTP (آینه نمایشی از ربات)
   otpRequestsToday: { type: Number, default: 0 },
   otpDailyLimit: { type: Number, default: 2 },
   otpWrongCount: { type: Number, default: 0 },
   quotaResetAt: { type: Date, default: null },
+  isOtpNeeded: { type: Boolean, default: null },
+  otpVerifiedAt: { type: Date, default: null },
+
+  // ─── مسدودسازی ۲۴ ساعته ───
+  blockedAt: { type: Date, default: null },
+  manualOnly: { type: Boolean, default: false },
+
+  // ─── شمارنده پایدار OTP (منبع حقیقت — روز تهران) ───
+  otpRequestDay: { type: String, default: '' },
+  otpReqCount: { type: Number, default: 0 },
+  otpUnfulfilledToday: { type: Number, default: 0 },
+  otpWrongToday: { type: Number, default: 0 },
+
   // ─── سقف ارسال روزانه (کنترل کاربر) ───
-  dailySendLimit: { type: Number, default: 0 },   // 0 = بدون سقف
+  dailySendLimit: { type: Number, default: 0 },
   dailySendCount: { type: Number, default: 0 },
-  dailySendDay: { type: String, default: '' },    // کلید روز تهران
+  dailySendDay: { type: String, default: '' },
+
+  otpSource: { type: String, enum: ['auto', 'manual', null], default: null },
+  otpAttempts: { type: Number, default: 0 },
+  otpAutoDocId: { type: String, default: null },
+  otpDetectedCode: { type: String, default: null },
+  otpDetectedAt: { type: Date, default: null },
+  otpSubmittedDocId: { type: String, default: null },
 
   trackingCode: { type: String, default: null },
   sentAt: { type: Date, default: null },
+
+  // ═══════════ فیلدهای جدید: چرخه سفر (Trip Cycle) ═══════════
+  tripEndAt: { type: Date, default: null },            // زمان پایان سفر
+  tripStartedAt: { type: Date, default: null },         // زمان شروع سفر
+  tripDistanceKm: { type: Number, default: 0 },         // فاصله کیلومتر
+  tripDurationMinutes: { type: Number, default: 0 },    // مدت سفر (دقیقه)
+  tripMode: { type: String, enum: ['forward', 'return', null], default: null }, // رفت یا برگشت
 }, { timestamps: true });
 
 driverSchema.index({ userId: 1, createdAt: -1 });
 driverSchema.index({ userId: 1, botStatus: 1 });
+driverSchema.index({ botStatus: 1, tripEndAt: 1 });  // برای checkExpiredTrips
 
 export const DriverModel = mongoose.models.Driver || mongoose.model('Driver', driverSchema);

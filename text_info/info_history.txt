@@ -1,0 +1,1400 @@
+<!DOCTYPE html>
+<!-- beautify ignore:start -->
+
+
+<html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact loaded" dir="rtl" data-theme="theme-default" data-assets-path="~/assets/" data-template="">
+
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0" />
+
+    <title>صدور بارنامه‌ شهری</title>
+
+    <!-- Favicon -->
+    <link rel="shortcut icon" href="/assets/images/favicons/utcms.png.jpeg" />
+    <!-- Fonts -->
+    <link rel="stylesheet" href="/assets/css/jquery-ui.css" />
+    <link rel="stylesheet" href="/assets/css/jquery-ui.structure.css" />
+    <link href="/assets/vendor/fonts/sans/sansfont.css?v=4xBnTMc0aqd3sh_d3AnOzXbaY2AW3yXb_fhQcy6zrcA" rel="stylesheet" />
+    <!-- Icons -->
+    <link href="/assets/vendor/fonts/tabler-icons.css" rel="stylesheet" />
+    <link href="/assets/vendor/fonts/feather/iconfont.css" rel="stylesheet" />
+    <!-- Core CSS -->
+
+    <link href="/assets/vendor/css/rtl/core.css" rel="stylesheet" class="template-customizer-core-css" />
+    <link href="/assets/vendor/css/rtl/theme-default.css" rel="stylesheet" class="template-customizer-theme-css" />
+    <link href="/assets/css/demo.css" rel="stylesheet" />
+    <link href="/assets/loadingcss/loading.css" rel="stylesheet" />
+    <link href="/assets/captchafiles/captcha.css" rel="stylesheet" />
+    <!-- Vendors CSS -->
+    <link href="/assets/vendor/libs/node-waves/node-waves.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/apex-charts/apex-charts.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/swiper/swiper.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/datatables-bs5/datatables.bootstrap5.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/datatables-checkboxes-jquery/datatables.checkboxes.css" rel="stylesheet" />
+    <link href="/assets/vendor/css/pages/cards-advance.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/select2/select2.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/bootstrap-select/bootstrap-select.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/flatpickr/flatpickr.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/bootstrap-datepicker/bootstrap-datepicker.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/bootstrap-daterangepicker/bootstrap-daterangepicker.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/jquery-timepicker/jquery-timepicker.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/pickr/pickr-themes.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/spinkit/spinkit.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/animate-css/animate.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/sweetalert2/sweetalert2.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/spinkit/spinkit.css" rel="stylesheet" />
+    <link href="/assets/vendor/libs/datatables-select-bs5/select.bootstrap5.css" rel="stylesheet" />
+    <!-- Helpers -->
+    <script src="/assets/vendor/js/helpers.js"></script>
+
+
+    <script src="/assets/js/config.js"></script>
+
+
+    
+    <link href="/assets/dist/jquery.datatables-2.min.css" rel="stylesheet" />
+    <style>
+        .divider .divider-text {
+            font-size: 1.1rem !important;
+            font-weight: 600 !important;
+        }
+
+        .thisborder {
+            border: 2px solid #000 !important;
+        }
+
+        .divider {
+            text-align: justify !important;
+            white-space: pre-line !important;
+        }
+
+        .card {
+            box-shadow: 0 1rem 2.125rem rgb(51 62 60 / 10%) !important;
+        }
+
+        .m--24 {
+            margin-top: -24px;
+            margin-bottom: 14px;
+        }
+
+        .legend-h-ul {
+            border: 1px solid #bdbdbd;
+            margin-right: 20px;
+            background-color: white;
+            border-radius: 5px;
+            padding: 7px 11px;
+            display: inline-table;
+            min-width: fit-content;
+            text-align: center;
+            max-width: fit-content;
+            /* font-weight: 600;*/
+        }
+
+        .legend-Area {
+            border: 1px solid #bdbdbd;
+            margin-right: 0px;
+            background-color: white;
+            border-radius: 0px;
+            padding: 7px 11px;
+            display: inline-table;
+            min-width: fit-content;
+            text-align: center;
+            max-width: fit-content;
+            /* font-weight: 600;*/
+        }
+
+        .thisborderlight {
+            border: 0.05px solid #d5d4d4 !important;
+        }
+
+        .form-check-inline {
+            display: contents !important;
+        }
+
+        .m--24 {
+            margin-top: -24px;
+            margin-bottom: -17px !important;
+        }
+
+        .myResponsive {
+            overflow: scroll !important;
+        }
+
+        .w-px-155 {
+            width: 118px !important;
+        }
+
+        .w-px-118 {
+            width: 118px !important;
+        }
+        .legend-h-ulinbox {
+            border: 1px solid #bdbdbd;
+            margin-right: 20px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+            padding: 7px 11px;
+            display: inline-table;
+            min-width: 150px;
+            text-align: center;
+            max-width: fit-content;
+            /*font-weight: 600;*/
+        }
+
+        .inboxborderlight {
+            border: 1px solid #bdbdbd !important;
+            background-color: #f9f9f9;
+        }
+
+        .form-check-inlineThis {
+            display: inline-table !important;
+        }
+
+        .BtnMt {
+            margin-top: 53px !important;
+        }
+
+        .w-px-fit {
+            width: 18.5%;
+        }
+
+        #Part2{
+            padding-right: 0px !important;
+        }
+
+        .FreeCartag2 {
+            top: 36px !important;
+        }
+
+        .twodight2 {
+            top: 36px !important;
+        }
+        .mw-100
+        {
+            min-width:100px;
+        }
+
+        .hrId {
+            margin: 1rem 0;
+            color: #e6e6e6;
+            opacity: 1;
+            width: 96.3% !important;
+            margin-right: 37px !important;
+            border: 0;
+            border-top: var(--bs-border-width) solid;
+        }
+
+        .mg-r {
+            margin-right: 1% !important;
+        }
+        .bg-colored {
+            background-color: #ededed;
+        }
+        /*.tbodyThis{
+                    border-block-end: solid 0.2px #e6e4e4;
+                }*/
+
+        thead {
+            border-color: #ffffff !important;
+            border-radius: 8px !important;
+        }
+
+        th {
+            border-color: #ffffff !important;
+            border-radius: 8px !important;
+        }
+
+        td {
+            border-color: #ffffff !important;
+            border-radius: 8px !important;
+        }
+
+        tr {
+            border-color: #ffffff !important;
+            border-radius: 8px !important;
+        }
+
+        .proTr {
+            border-block-end: solid 0.2px #e6e4e4 !important;
+        }
+
+        tbody {
+            border-color: #ffffff !important;
+            border-radius: 8px !important;
+        }
+
+        tfoot {
+            border-color: #ffffff !important;
+            border-radius: 8px !important;
+        }
+
+        #trHeadOfTblGrid {
+            background-color: #ededed;
+        }
+
+        .twodight2 {
+            margin-right: 8px !important;
+            margin-top: 0px !important;
+        }
+
+        .FreeCartag2 {
+            margin-right: 14px !important;
+            margin-top: 5px !important;
+        }
+    </style>
+
+
+    <style>
+
+        label.req:after {
+            content: " *";
+            color: red;
+        }
+
+        span.req:after {
+            content: " *";
+            color: red;
+        }
+
+        .bg-navbar-theme {
+        }
+
+        .wism {
+            width: min-content;
+            float: inline-start;
+            margin-left: 2px;
+        }
+
+        .mbzero {
+            margin-bottom: 0px !important;
+            height: 20px;
+            color: #000000 !important;
+        }
+
+        .borderbr {
+            /*border: 1px solid #9ec7c7;
+                                                                                                                    border-radius: 78px;*/
+        }
+
+        .mfo {
+            margin-top: 0px !important;
+            font-size: x-small !important;
+            color: #000000 !important;
+        }
+
+
+
+        .abh {
+            height: fit-content !important;
+            /*border: 0.5px solid #d0e9e9;
+                                                                                                                    border-radius: 10px;*/
+            /* box-shadow: inset 0 0 10px #128591;*/
+        }
+
+        .hrclass {
+        }
+
+        #sideBarMenu {
+            border-radius: 2px;
+            margin-left: 4px !important;
+            background: #f8f7fa !important;
+            background-color: #f8f7fa !important;
+            height: fit-content !important;
+            margin-right: 4px !important;
+        }
+
+        .navborder {
+            /* border: 0.5px solid #d0e9e9;
+                                                                                                                    border-radius: 20px;*/
+            /* box-shadow: inset 0 0 10px #128591;*/
+        }
+
+        .menu-vertical .app-brand {
+            margin: 0 1.875rem 0 1rem !important;
+            margin-left: 3px !important;
+            /* background-color: #ffffff;*/
+        }
+
+        #layout-menu {
+            /* background-color: #f8f7fa !important;
+                                                                                                                    backface-visibility: hidden;*/
+            background-image: url(/assets/img/backgrounds/23.jpg);
+            background-size: 100% 100% !important;
+            background-position-x: center;
+            background-position-y: center;
+            background-repeat: no-repeat !important;
+        }
+
+        #layout-navbar {
+        }
+
+        html:not(.layout-menu-collapsed) .bg-menu-theme .menu-inner .menu-item:not(.active) > .menu-link:hover, .layout-menu-hover.layout-menu-collapsed .bg-menu-theme .menu-inner .menu-item:not(.active) > .menu-link:hover {
+            background: #99e6e7b3 !important;
+        }
+
+        .bg-menu-theme .menu-link:hover {
+            color: #0a4d49 !important;
+        }
+
+        .app-brand-text.demo {
+            font-size: 1.0rem;
+        }
+
+        .bgcolor {
+            background-color: #12859194;
+        }
+
+        .bg-menu-theme .menu-link {
+            color: #000000;
+        }
+
+        .bg-menu-theme .menu-text {
+            color: #000000;
+            margin-right: 1.25rem !important;
+            font-size: larger;
+        }
+
+        .bgHighlight {
+            /* background: #719e9b82; */
+            min-height: 100% !important;
+        }
+
+        .app-brand-logo.demo {
+            margin-right: 61px;
+            margin-bottom: 8px;
+            height: 70px !important;
+            margin-top: 20px;
+            width: 70px !important;
+        }
+
+        .mrmtmbh {
+            overflow: hidden;
+            height: fit-content !important;
+        }
+
+            .mrmtmbh img {
+                filter: drop-shadow(0px 50px 0 #056c70);
+                transform: translateY(-50px);
+            }
+
+        .app-brand-text {
+            margin-right: 0.825rem !important;
+        }
+
+        .bg-menu-theme .menu-inner .menu-item.open > .menu-link.menu-toggle, .bg-menu-theme .menu-inner .menu-item.active > .menu-link.menu-toggle {
+            background: #1f7a7a9c !important;
+        }
+
+        .bg-menu-theme .menu-item.open:not(.menu-item-closing) > .menu-toggle, .bg-menu-theme .menu-item.active > .menu-link {
+            color: #ffffff !important;
+        }
+
+         .layout-navbar-fixed .layout-navbar.navbar-detached {
+            width: auto !important;
+            border-radius: 0rem !important;
+        } 
+
+        .layout-navbar-fixed.layout-menu-collapsed .layout-navbar.navbar-detached {
+            width: calc(100% - 0.35rem* 2 - 5.25rem) !important;
+            border-radius: 0rem !important;
+        }
+
+        .thisText {
+            margin-right: 0.825rem !important;
+        }
+
+        [dir=rtl] .bg-menu-theme.menu-vertical .menu-item.active > .menu-link:not(.menu-toggle) {
+            background: #1f7a7a9c !important;
+            color: #000 !important;
+        }
+
+        .logoSite {
+            width: 70px;
+            height: 70px;
+        }
+
+        .card {
+            border-radius: 2px !important;
+        }
+
+        .legend-h-ul {
+            border-radius: 2px !important;
+        }
+
+        .custom-w {
+           
+         padding:0rem !important;
+        }
+
+        .layout-content-navbar .content-wrapper {
+            width:100% !important;
+        }
+
+        .layout-container
+        {
+            overflow-y:auto !important;
+        }
+      
+       
+    </style>
+
+</head>
+
+<body class="kt-page--loading">
+    <!-- Layout wrapper -->
+    <div class="layout-wrapper layout-content-navbar  ">
+        <div class="layout-container">
+            <!-- Menu -->
+
+            <aside id="layout-menu" class="layout-menu menu-vertical menu bg-menu-theme">
+                <div class="bgHighlight">
+
+
+                    <div class="app-brand demo " style="height: fit-content;">
+                        <a class="app-brand-link row">
+                            <span class="app-brand-logo demo ">
+                                <img src="/assets/img/avatars/utcmsNew2.png" class="logoSite">
+                            </span>
+                            <span class="app-brand-text demo menu-text mb-3 thisText">صدور بارنامه‌ شهری </span>
+                        </a>
+
+                    </div>
+                    <div class="menu-inner-shadow"></div>
+                    <ul class="menu-inner py-1 bgcolor" id="sideBarMenu">
+                        <li class="menu-item " id="Notification">
+                            <a href="/barname/Notification/Notification" class="menu-link ">
+                                <i class="menu-icon ti ti-bell"></i>
+                                <div>اطلاعیه ها</div>
+                            </a>
+                        </li>
+                        <li class="menu-item " id="FrequentQ">
+                            <a href="/barname/FrequentQuestions/FrequentQuestions" class="menu-link ">
+                                <i class="menu-icon ti ti-bulb"></i>
+                                <div> سوالات متداول</div>
+                            </a>
+                        </li>
+                        <li class="menu-item " id="ChangePassword">
+                            <a href="/barname/AccountManagement/ChangePassword" class="menu-link ">
+                                <i class="menu-icon ti ti-key"></i>
+                                <div> تغییر کلمه عبور </div>
+                            </a>
+                        </li>
+                       <li class="menu-item " id="HagigiHogugi">
+                            <a href="/barname/Document/HagigiHogugi" class="menu-link ">
+                                <i class="menu-icon ti ti-pencil"></i>
+                                <div>بارنامه حقیقی / حقوقی</div> </a>
+                        </li>
+
+
+                        <li class="menu-item " id="History">
+                            <a href="/barname/History/History" class="menu-link ">
+                                <i class="menu-icon ti ti-server"></i>
+                                <div>تاریخچه اسناد حمل</div>
+                            </a>
+                        </li>
+
+                        <li class="menu-item " id="DocumentList">
+                            <a href="/barname/DocumentList/Index" class="menu-link ">
+                                <i class="menu-icon ti ti-truck"></i>
+                                <div> حمل بارنامه</div>
+                            </a>
+                        </li>
+
+                        <li class="menu-item" id="FuelGuota">
+                            <a href="javascript:void(0);" class="menu-link menu-toggle has-children">
+                                <i class="menu-icon ti ti-dashboard"></i>
+                                <div>مشاهده سهمیه سوخت</div>
+                            </a>
+                            <ul class="menu-sub">
+                                <li class="menu-item child" id="FuelGuotaGas">
+                                    <a href="/barname/FuelGuota/FuelGuota" class="menu-link" target="_self">
+                                        <div>بنزین</div>
+                                    </a>
+                                </li>
+                            </ul>
+                            <ul class="menu-sub">
+                                <li class="menu-item child" id="FuelGuotaDiesel">
+                                    <a href="/barname/FuelGuota/FuelGuotaDiesel" class="menu-link" target="_self">
+                                        <div>دیزل</div>
+                                    </a>
+                                </li>
+                            </ul>
+                        </li>
+
+                        <li class="menu-item " id="PollManagement">
+                            <a href="/barname/PollManagement/PollManagement" class="menu-link ">
+                                <i class="menu-icon ti ti-checklist"></i>
+                                <div id="survayCount">  
+                                    نظرسنجی <span id="survayCountNumber"></span>
+                                    </div>
+                            </a>
+                        </li>
+                        <li class="menu-item " id="MobileEditForUser">
+                            <a href="/barname/MobileEditForUser/MobileEditForUser" class="menu-link ">
+                                <i class="menu-icon ti ti-device-mobile"></i>
+                                <div>تغییر شماره موبایل</div>
+                            </a>
+                        </li>
+                        <li class="menu-item " id="InquiryRefuelingArea">
+                            <a href="/barname/InqRefuelingArea/InqRefuelingArea" class="menu-link ">
+                                <i class="menu-icon ti ti-id-badge"></i>
+                                <div>استعلام محدوده سوخت گیری</div>
+                            </a>
+                        </li>
+
+
+                    </ul>
+                </div>
+            </aside>
+            <!-- / Menu -->
+            <!-- Layout container -->
+            <div class="layout-page">
+                <!-- Navbar -->
+                <nav class="layout-navbar  navbar navbar-expand-xl navbar-detached align-items-center bg-navbar-theme navborder" id="layout-navbar">
+                    <div class="layout-menu-toggle navbar-nav align-items-xl-center me-3 me-xl-0   d-xl-none ">
+                        <a class="nav-item nav-link px-0 me-xl-4" href="javascript:void(0)">
+                            <i class="ti ti-menu-2 ti-sm"></i>
+                        </a>
+                    </div>
+                    <div class="navbar-nav-right d-flex align-items-center" id="navbar-collapse">
+                        <div>
+                            <a href="javascript:void(0);" class="layout-menu-toggle menu-link text-large ms-auto" id="ArrowIcon">
+                                <i class="menu-icon fw-bold feather icon-chevrons-right" id="IconRight"></i>
+                                <i class="menu-icon fw-bold feather icon-chevrons-left visually-hidden" id="IconLeft"></i>
+                            </a>
+                        </div>
+                        <ul class="navbar-nav flex-row align-items-center ms-auto">
+
+                            <!-- Quick links -->
+                            <!-- Notification -->
+                            <li class="dropdown-menu-footer border-top">
+                            </li>
+
+                            <!--/ Notification -->
+                            <!-- User -->
+                            <li class="nav-item dropdown-notifications navbar-dropdown dropdown ">
+                                <a class="nav-link dropdown-toggle hide-arrow borderbr" href="javascript:void(0);" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                                    <div class="row wism">
+                                                            <span class="user-name mbzero">&#x627;&#x628;&#x648;&#x627;&#x644;&#x641;&#x636;&#x644; &#x645;&#x631;&#x62C;&#x627;&#x646;&#x6CC;</span>
+                                        <small class="user-status mfo">خوش آمدید</small>
+                                    </div>
+                                    <span><img class="rounded-circle" src="/assets/img/avatars/defaultse.jpg" alt="avatar" height="35" width="35"></span>
+                                </a>
+
+                                <ul class="dropdown-menu dropdown-menu-end">
+                                    <li>
+                                        <a class="dropdown-item" href="/barname/Home/Index">
+                                            <div class="d-flex">
+                                                <div class="flex-shrink-0 me-3">
+                                                    <i class="ti ti-user-circle ti-md"></i>
+                                                </div>
+                                                <div class="flex-grow-1">
+
+                                                    <div class="flex-grow-1">
+                                                        <span class="fw-medium d-block"> نام کاربر</span>
+                                                        <small class="user-name text-bold-600">&#x627;&#x628;&#x648;&#x627;&#x644;&#x641;&#x636;&#x644; &#x645;&#x631;&#x62C;&#x627;&#x646;&#x6CC;</small>
+                                                    </div>
+
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </li>
+                                    <li>
+                                        
+                                    </li>
+
+                                    <li>
+                                        <div class="dropdown-divider"></div>
+                                    </li>
+                                    <li>
+                                        <a class="dropdown-item" href="/Barname/Account/Logout">
+                                            <i class="ti ti-logout me-2 ti-sm"></i>
+                                            <span class="align-middle">خروج </span>
+                                        </a>
+                                    </li>
+                                </ul>
+                            </li>
+                            <!--/ User -->
+                        </ul>
+                    </div>
+                </nav>
+
+                <!-- / Navbar -->
+                <!-- Content wrapper -->
+                <div class="content-wrapper">
+                    
+
+<!-- Content -->
+<input id="RequestVerificationToken" name="RequestVerificationToken" type="hidden" value="CfDJ8ASFNMEq2RFAn4eMrMH7I1lFiBtm1PVsoEdHwn33recvtxjz3_K7ZPVX3LmCa3WsIC6NEqYU_22E77k-BuUrnsmSr339yauETKvqQO6y937kTvIgN16kcBjAtgxtkEvyzHSJiOn13idDMp56BQ6vaeMxodH-ZxG7UrWywAHRDVgYhXfdUcjTlv9Ji1w_iCRqVw" />
+<div class=" flex-grow-1 container-p-y">
+    <!-- لیست سرویس برای ادمین -->
+    <!-- عملیات -->
+    <div class="row m-0 p-1 mt-2">
+        <div class="card thisborderlight m-0">
+            <div class=" m--24">
+                <h7 class="legend-h-ul fw-bold">جزئیات بارنامه حقیقی/ حقوقی ‌</h7>
+            </div>
+            <div class=" col-xl-12 row mb-4 mt-4 mg-r" style=" padding-right: 18px !important;">
+                    <div class="col-md-6 mt-4">
+                        
+                        <div class="input-group col-md-12 mb-2">
+                            <span class="input-group-text w-px-fit">کد رهگیری </span>
+                        <input type="text" class="form-control" readonly disabled="true" id="trackingCode" value="" placeholder="کد رهگیری" autofocus>
+                        </div>
+
+                    </div>
+                <div class="col-md-6 mt-4">
+
+                    <div class="input-group col-md-12 mb-2">
+                    
+                    </div>
+                </div>
+                    <div class="col-md-6 mt-4">
+                    <div class="input-group mb-2">
+                        <span class="input-group-text w-px-fit"> نام فرستنده</span>
+                        <input type="text" class="form-control" readonly disabled="true" id="sender" value="" placeholder=" نام فرستنده " autofocus>
+                    </div>
+                    </div>
+
+                    <div class="col-md-6 mt-4">
+                    <div class="input-group mb-2">
+                        <span class="input-group-text w-px-fit"> نام گیرنده</span>
+                        <input type="text" class="form-control" readonly disabled="true" id="receiver" value="" placeholder=" نام گیرنده" autofocus>
+                    </div>
+                    </div>
+                <div class="col-md-12 row mt-3">
+                   
+                </div>
+                <div class="hrId " id="hrId">
+                    <div></div>
+                </div>
+                <div class="col-md-6 mt-3 ">
+                    <div class="mb-2 mg-r">
+                        <h5 class="fw-bold">
+                            مشخصات راننده
+                        </h5>
+                    </div>
+                    <div class="input-group col-md-12 mb-2">
+                        <span class="input-group-text w-px-fit"> راننده</span>
+                        <input type="text" class="form-control" readonly disabled="true" id="driverName" value="" placeholder=" راننده" autofocus>
+                    </div>
+                    <div class=" input-group col-md-12 mb-2">
+                        <span class="input-group-text w-px-fit">کد ملی </span>
+                        <input type="text" class="form-control" readonly disabled="true" id="nationalCode" value="" placeholder="کد ملی ‌" autofocus>
+                    </div>
+                    <div class="input-group col-md-12 mb-2">
+                        <span class="input-group-text w-px-fit"> تاریخ</span>
+                        <input type="text" class="form-control" readonly disabled="true" id="dates" value="" placeholder=" تاریخ" autofocus>
+                    </div>
+                </div>
+                <div class="hrId " id="hrId">
+                    <div></div>
+                </div>
+
+                <div class="col-md-6 mt-3">
+                    <div class="mb-2 mg-r">
+                        <h5 class="fw-bold">
+                            مشخصات پلاک
+                        </h5>
+                    </div>
+                    <div class="row">
+                        <div class="">
+                        </div>
+                        <div class="col-md-12 ">
+                            
+<style>
+    .pelak-input {
+        background: transparent !important;
+        border: none !important;
+        border-radius: 0px !important;
+    }
+
+    .plak input, .plak select {
+        font-weight: bolder !important;
+        font-size: 1rem;
+        text-align: center;
+    }
+
+    .plak ::placeholder, .plakAzad ::placeholder { /* Chrome, Firefox, Opera, Safari 10.1+ */
+        color: #d3d3d3;
+        opacity: 1; /* Firefox */
+    }
+
+    .plak :-ms-input-placeholder, .plakAzad :-ms-input-placeholder { /* Internet Explorer 10-11 */
+        color: #d3d3d3;
+    }
+
+    .plak ::-ms-input-placeholder, .plakAzad ::-ms-input-placeholder { /* Microsoft Edge */
+        color: #d3d3d3;
+    }
+
+    .w-px-155 {
+        width: 155px !important;
+    }
+
+    .twodight {
+        height: 30px;
+        width: 50px;
+        border: none;
+        font-size: 1.5rem;
+        position: absolute;
+        top: 10px;
+        font-weight: bold;
+        color: #4f4f4f;
+    }
+
+    .twodight2 {
+        height: 19px;
+        width: 50px;
+        border: none;
+        font-size: 13px;
+        position: absolute;
+        top: 45px;
+        margin-right: 15px;
+        font-weight: bold;
+        color: #4f4f4f;
+        1 margin: 0;
+        margin-top: -5px ;
+    }
+
+    .FreeCartag {
+        width: 146px;
+        top: 9px;
+        border: none;
+        height: 30px;
+        position: absolute;
+        margin-right: 13px;
+        font-weight: bold;
+        color: #4f4f4f;
+    }
+
+    .FreeCartag2 {
+        width: 144px;
+        border: none;
+        height: 10px;
+        font-size: 15px;
+        position: absolute;
+        top: 49px;
+        margin-right: 15px;
+        font-weight: bold;
+        color: #4f4f4f;
+        margin-top: -5px ;
+    }
+
+    .hidden {
+        display: none !important;
+    }
+
+    .fontnumbrer-en {
+        font-family: y !important
+    }
+
+    .onselected {
+        -webkit-appearance: none !important;
+        -moz-appearance: none !important;
+    }
+
+    .inputPlaqueErrorMessage {
+        display: flex;
+        justify-content: center;
+        color: #fd1100;
+        margin-top: 6px;
+    }
+
+    .inputPlaqueError {
+        min-width: 75px;
+        border: 1px solid #fb6e528a !important;
+        background-color: #f8cdc44f !important;
+        box-shadow: #f2735778 0.5px 0.5px 6px;
+    }
+
+    .selectTitleLable {
+        font-size: 12px;
+        color: grey;
+        margin-right: 3px;
+    }
+
+    #azadPelak2Type2 {
+        background: url(/assets/img/Pelak/plaque.png) no-repeat top center;
+        background-size: auto;
+        background-size: 92%;
+        padding: 11px 3px 0px 10px;
+        width: 303px !important;
+        min-height: 65px !important;
+    }
+
+    #Part1 {
+        width: 50px;
+    }
+
+    #Part2 {
+        width: 40px;
+        margin-left: 10px ;
+    }
+
+    #Part3 {
+        width: 39px;
+        font-size: 14px;
+        height: auto;
+        padding: 0;
+        color: black;
+    }
+
+    #Part4 {
+        width: 50px;
+        
+    }
+
+    .plak
+    {
+        margin-top:.5rem;
+    }
+
+    .plakAzad {
+        background: url('/assets/img/Pelak/EmptyPelak.png') no-repeat top center;
+        background-size: auto;
+        background-size: 99% 97% !important;
+        padding: 5px 5px 5px 5px !important;
+        width: 219px !important;
+        height: 61px !important;
+    }
+
+    @media only screen and (max-width: 500px) {
+        #azadPelak2Type2 {
+            width: 200px !important;
+        }
+
+        #Part1 {
+            width: 36px;
+            font-size: 10px;
+        }
+
+        #Part2 {
+            width: 36px;
+            font-size: 10px;
+        }
+
+        #Part3 {
+            width: 49px;
+            font-size: 10px;
+            height: auto;
+            padding: 0;
+        }
+
+        #Part4 {
+            width: 45px;
+            font-size: 10px;
+        }
+
+        .plak {
+            margin-top: -.5rem;
+        }
+
+        .plakAzad
+        {
+            width:200px !important;
+        }
+
+        #twodight
+        {
+            font-size:16px;
+            width:40px;
+        }    
+        #twodight2 {
+            font-size:13px;
+            width:40px;
+            margin-right:0px;
+        }  
+        #FreeCartag {
+            font-size:20px;
+            width:100px;
+        }  
+        #FreeCartag2 {
+            font-size: 13px;
+            width:100px;
+        }
+    }
+
+    /*.tab-content > .active{
+        display: inline-block !important;
+    }*/
+
+    .form-check-inlineThis {
+        display: inline-table !important;
+    }
+</style>
+
+
+<form id="pelakbox" name="pelakbox" class="row">
+    <div class="col-xl-12 row  text-center">
+
+    <!--  Nav pills -->
+        <div class="col-lg-4 col-md-6 col-sm-12 text-start row pt-1" id="tabPlace">
+            <div class="form-check" style="margin-left: 4px !important;margin-top: 23px !important;" role="tablist">
+                <label class="form-check-label" style="font-size: smaller;font-weight: 600;">
+                    <input class="form-check-input" type="radio" key="0" role="tab" data-bs-toggle="tab" name="btnpelak" id="menu1-tab" data-bs-target="#menu1" aria-controls="menu1" aria-selected="true" checked="checked">پلاک عادی<br>
+                </label>
+                <br />
+                <label class="form-check-label" style="font-size: smaller;font-weight: 600;">
+                    <input class="form-check-input" type="radio" key="1" role="tab" data-bs-toggle="tab" name="btnpelak" id="home-tab" data-bs-target="#home" aria-controls="home" aria-selected="false">پلاک منطقه آزاد<br>
+                </label>
+            </div>
+        </div>
+    <!-- Tab panes -->
+
+        <div class="row mb-0 col-lg-8 col-md-12 col-sm-12" style="margin-top: -10px !important;">
+        <input type="text" name="HasFreeZoneCarTag" id="HasFreeZoneCarTag" class="hidden" value="false" />
+            <div class="tab-content ">
+            <div id="home" class=" tab-pane fade" role="tabpanel" aria-labelledby="home-tab">
+                <br>
+                    <div class="row mt-2 m-0 p-0">
+                        <div id="pelakAzadbox1" class=" form-group  row m-0 p-0 ">
+                                <div class="col-lg-5 col-md-12 col-sm-12 mt-2 text-center">
+                               
+                                <div style="width: 100%; display:inline-block">
+                                    <div class="form-check .form-check-inlineThis col-md-12">
+                                        <div class="input-group" style="min-width: fit-content;">
+                                                <select id="FreeZoneId" name="FreeZoneId" class="form-select">
+                                                    <option value="" selected>منطقه آزاد</option>
+                                                    <option value="1"> اروند</option>
+                                                    <option value="2"> انزلی</option>
+                                                    <option value="3"> چابهار</option>
+                                                    <option value="4"> قشم</option>
+                                                    <option value="5"> کیش</option>
+                                                    <option value="6"> ماکو</option>
+                                                    <option value="7"> ارس</option>
+                                                </select>
+                                            </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="pelakAzadbox" class="col-lg-7 col-md-12 col-sm-12">
+                                    <div class="plakAzad input-group " >
+                                    <table style="margin-top: 0px">
+                                        <tbody>
+                                            <tr>
+                                                <td style="width: 60px;">
+                                                    <table>
+                                                        <tbody>
+                                                            <tr>
+                                                                <td>
+                                                                    <input id="twodight" name="twodight" type="text" class="text-center pelak-input twodight h4 number_input"
+                                                                           data-fv-notempty="false" data-fv-onlynumber="true " maxlength="2" minlength="2"
+                                                                           data-fv-stringlength-message="تعداد باید 2 رقم عدد صحیح باشد" autocomplete="off" placeholder="12" />
+                                                                </td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td>
+                                                                    <input id="twodight2" name="twodight2" type="number" class="text-center pelak-input twodight2 fontnumbrer-en"
+                                                                           autocomplete="off" readonly />
+                                                                </td>
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                </td>
+                                                <td style="width: 180px;">
+                                                    <table>
+                                                        <tbody>
+                                                            <tr>
+                                                                <td>
+                                                                    <input id="FreeCartag" name="FreeCartag" type="text"
+                                                                           class="text-center pelak-input FreeCartag font-weight-bolder h4 number_input" data-fv-notempty="false" data-fv-onlynumber="true"
+                                                                           data-fv-stringlength-message="تعداد باید 5 رقم عدد صحیح باشد" autocomplete="off"
+                                                                           maxlength="5" minlength="5" placeholder="12345" />
+                                                                </td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td style="text-align: center;">
+                                                                    <input id="FreeCartag2" name="FreeCartag2" type="text" class="text-center pelak-input FreeCartag2 fontnumbrer-en  "
+                                                                           autocomplete="off" readonly />
+                                                                </td>
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                </td>
+
+                                                    <td style="width: 72px; height: 57px;">
+
+
+
+                                                    <img id="imgPelakAzad1" src="/assets/img/PelakeImg/aras2.png" style="width:100%;height: 100%; display: block;  margin: 10%; margin-top:-4px  " alt="پلاک آزاد">
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+
+                                </div>
+                            </div>
+                        </div>
+
+
+                    <div class="middle col-md-7 col-xs-12 ">
+                        <div style="display: inline-block;">
+                            <div id="validBox1" style="margin: auto !important;">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div id="menu1" class=" tab-pane mt-4 active" role="tabpanel" aria-labelledby="menu1-tab">
+                
+
+                
+                <div id="azadPelak2Type2" class="form-group mt-2 mx-auto">
+
+                    <div class="plak input-group ">
+                        <input type="text" class="form-control font-IranSans pelak-input number_input" id="Part1" name="Part1" data-fv-notempty="false"  data-fv-stringlength-message="تعداد باید 2 رقم عدد صحیح باشد" placeholder="12" autocomplete="off" maxlength="2"  minlength="2">
+                        <input type="text" class="form-control font-IranSans pelak-input number_input" id="Part4" name="Part4" data-fv-notempty="false"  data-fv-stringlength-message="تعداد باید 3 رقم عدد صحیح باشد" placeholder="123" autocomplete="off" maxlength="3" minlength="3">
+                        <select id="Part3" name="Part3" class="form-control font-90 pelak-input text-center onselected">
+                            <option label="" value="" selected="selected">انتخاب کنید...</option>
+                            <option label="الف" value="1">الف</option>
+                            <option label="ب" value="2">ب</option>
+                            <option label="پ" value="3">پ</option>
+                            <option label="ت" value="4">ت</option>
+                            <option label="ث" value="5">ث</option>
+                            <option label="ج" value="6">ج</option>
+                            <option label="چ" value="7">چ</option>
+                            <option label="ح" value="8">ح</option>
+                            <option label="خ" value="9">خ</option>
+                            <option label="د" value="10">د</option>
+                            <option label="ذ" value="11">ذ</option>
+                            <option label="ر" value="12">ر</option>
+                            <option label="ز" value="13">ز</option>
+                            <option label="ژ" value="14">ژ</option>
+                            <option label="س" value="15">س</option>
+                            <option label="ش" value="16">ش</option>
+                            <option label="ص" value="17">ص</option>
+                            <option label="ض" value="18">ض</option>
+                            <option label="ط" value="19">ط</option>
+                            <option label="ظ" value="20">ظ</option>
+                            <option label="ع" value="21">ع</option>
+                            <option label="غ" value="22">غ</option>
+                            <option label="ف" value="23">ف</option>
+                            <option label="ق" value="24">ق</option>
+                            <option label="ک" value="25">ک</option>
+                            <option label="گ" value="26">گ</option>
+                            <option label="ل" value="27">ل</option>
+                            <option label="م" value="28">م</option>
+                            <option label="ن" value="29">ن</option>
+                            <option label="و" value="30">و</option>
+                            <option label="ه" value="31">ه</option>
+                            <option label="ی" value="32">ی</option>
+                        </select>
+                        <input type="text" class="form-control font-IranSans pelak-input number_input" id="Part2" name="Part2" data-fv-notempty="false"  data-fv-stringlength-message="تعداد باید 2 رقم عدد صحیح باشد" placeholder="11" autocomplete="off" maxlength="2" minlength="2">
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+    </div>
+
+</form>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                        </div>
+
+
+
+                    </div>
+
+                </div>
+                <div class="hrId " id="hrId">
+                    <div></div>
+                </div>
+                <div class="col-md-6 mt-3 mg-r">
+                    <div class="mb-2 ">
+                        <h5 class="fw-bold">
+                            مشخصات ارزش بار و بیمه
+                        </h5>
+                    </div>
+                    <div class="input-group col-md-12 mb-2">
+                        <span class="input-group-text w-px-fit">ارزش تقریبی کالا</span>
+                        <input type="text" class="form-control" readonly disabled="true" id="announceCost" value="" placeholder="ارزش تقریبی کالا(ريال)" autofocus>
+                    </div>
+                    <div class="input-group col-md-12 mb-2">
+                        <span class="input-group-text w-px-fit">مبلغ بیمه </span>
+                        <input type="text" class="form-control " readonly disabled="true" id="insuranceCost" value="" placeholder="مبلغ بیمه" autofocus>
+                    </div>
+
+                </div>
+                <div class="hrId " id="hrId">
+                    <div></div>
+                </div>
+                <div class="col-md-12 mt-4 mg-r">
+
+                    <div class="mb-2 ">
+                        <h5 class="fw-bold">
+                            مشخصات مبدا و مقصد
+                        </h5>
+                    </div>
+                    <div class="input-group col-md-12 mb-2">
+                        <span class="input-group-text w-px-118 ">مبدا بارگیری </span>
+                        <input type="text" class="form-control" readonly disabled="true" id="origin" value="" placeholder="مبدا بارگیری" autofocus>
+                    </div>
+                    <div class="input-group col-md-12 mb-2">
+                        <span class="input-group-text w-px-118 ">مقصد بارگیری </span>
+                        <input type="text" class="form-control " readonly disabled="true" id="destination" value="" placeholder="مقصد بارگیری" autofocus>
+                    </div>
+
+                 
+
+
+                </div>
+
+                <div class="col-md-6 mt-4">
+
+                    <div class="input-group col-md-6">
+                        <span class="input-group-text w-px-130"> خوداظهاری زمان شروع حمل </span>
+                        <input type="text" class="form-control " readonly disabled="disabled" id="SelfDeclaredTimeOfStartShipment" name="SelfDeclaredTimeOfStartShipment" value="" placeholder=" شروع حمل" autofocus>
+                    </div>
+                </div>
+                <div class="col-md-6 mt-4">
+
+                    <div class="input-group col-md-6">
+                        <span class="input-group-text w-px-130">زمان پایان حمل محاسبه شده</span>
+                        <input type="text" class="form-control " readonly disabled="disabled" id="EstimatedTimeOfEndShipment" name="EstimatedTimeOfEndShipment" value="" placeholder=" پایان حمل" autofocus>
+                    </div>
+                </div>
+
+                <div class="col-md-6 mt-4">
+
+                    <div class="input-group col-md-6 mb-2">
+                        <span class="input-group-text w-px-118">  زمان شروع حمل </span>
+                        <input type="text" class="form-control " readonly disabled="disabled" id="ShippingStartDate" name="ShippingStartDate" value="" placeholder=" شروع حمل" autofocus>
+                    </div>
+                </div>
+                <div class="col-md-6 mt-4">
+
+                    <div class="input-group col-md-6 mb-2">
+                        <span class="input-group-text w-px-118">  زمان پایان حمل </span>
+                        <input type="text" class="form-control " readonly disabled="disabled" id="ShippingFinishDate" name="ShippingFinishDate" value="" placeholder=" پایان حمل" autofocus>
+                    </div>
+                </div>
+
+              
+
+                <div class="hrId " id="hrId">
+                    <div></div>
+                </div>
+                <div class="col-md-12 mt-4 mg-r">
+
+                    <div class="mb-2 ">
+                        <h5 class="fw-bold">
+                            لیست کالاها
+                        </h5>
+                    </div>
+                    <div class="col-md-12 mb-2">
+                       
+                            <div>
+                                <table class="display table-bordered table-striped flip-content table-condensed text-align-center  mt-3" style="width: 100%">
+                                    <thead>
+                                        <tr id="trHeadOfTblGrid" class=" text-center text-dark fw-bold bg-colored">
+                                            <th class="text-center fw-bold ">نام کالا</th>
+                                            <th class="text-center fw-bold">نوع بسته بندی</th>
+                                            <th class="text-center fw-bold">تعداد بسته</th>
+                                            <th class="text-center fw-bold"> وزن (تن)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="">
+                                                <tr class="text-center text-dark proTr">
+                                                    <td class="text-center">&#x633;&#x633;</td>
+                                                    <td class="text-center">&#x6A9;&#x6CC;&#x633;&#x647;</td>
+                                                    <td class="text-center">1</td>
+                                                    <th class="text-center">10  </th>
+                                                </tr>
+                                    </tbody>
+                                </table>
+
+
+                           
+                        </div>
+                    </div>
+                   
+
+
+                </div>
+
+                <div class="col-md-12 text-center mt-3">
+                    <a type="button" id="btnBack" class="btn btn-outline-danger waves-effect waves-light btn_back mw-100" href="/Barname/History/History" rel="noreferrer noopener">بازگشت</a>
+                    <button type="button" id="btnPrintDoc" name="btnPrintDoc" class="btn btn-outline-warning waves-effect waves-light mw-100">چاپ </button>
+                </div>
+
+            </div>
+
+        </div>
+        <!--/ Contextual Classes -->
+        <!-- لیست سرویس -->
+        <form id="frmredi" action="/" method="post"></form>
+        <!-- لیست سرویس برای ادمین -->
+    </div>
+</div>
+
+<form id="frmPrint" action="/Barname/PrintReport/printbarnameNew" method="post" target="_blank">
+    <input name="RequestVerificationToken" type="hidden" value="CfDJ8ASFNMEq2RFAn4eMrMH7I1lFiBtm1PVsoEdHwn33recvtxjz3_K7ZPVX3LmCa3WsIC6NEqYU_22E77k-BuUrnsmSr339yauETKvqQO6y937kTvIgN16kcBjAtgxtkEvyzHSJiOn13idDMp56BQ6vaeMxodH-ZxG7UrWywAHRDVgYhXfdUcjTlv9Ji1w_iCRqVw" />
+    <input id="printId" name="printId" class="d-none" value="288703385" />
+    <input id="printType" name="printType" class="d-none" value="3" />
+
+</form>
+
+
+
+<form id="frmredi" action="/" method="post"></form>
+<input type="text" id="barId" name="barId" value="288703385" class="visually-hidden" />
+<!-- / Content -->
+
+
+
+
+
+
+
+
+                    <div class="content-backdrop fade"></div>
+                </div>
+                <!-- Content wrapper -->
+            </div>
+            <!-- / Layout page -->
+        </div>
+        <!-- Overlay -->
+        <div class="layout-overlay layout-menu-toggle"></div>
+        <div class="drag-target"></div>
+        <!--loading------->
+        <div id="loading" class="loading">
+            <div class="minBoxLoad">
+                <div class="loadersmall2 mx-auto">
+
+                    <img src="/assets/loadingcss/loadingsvg/blocksnew.svg" />
+                </div>
+                <div id="labelForLoading" class="labelForLoading" style="">
+
+                    لطفا صبر کنید
+                    ...
+                </div>
+            </div>
+        </div>
+        <!--loading--end-->
+    </div>
+    <!-- / Layout wrapper -->
+    <!-- Core JS -->
+    <!-- build:js assets/vendor/js/core.js -->
+
+    <script src="/assets/vendor/libs/jquery/jquery.js"></script>
+    <script src="/assets/vendor/libs/popper/popper.js"></script>
+    <script src="/assets/vendor/js/bootstrap.js"></script>
+    <script src="/assets/vendor/libs/node-waves/node-waves.js"></script>
+    <script src="/assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.js"></script>
+    <script src="/assets/js/extended-ui-perfect-scrollbar.js"></script>
+    <script src="/assets/vendor/libs/hammer/hammer.js"></script>
+    <script src="/assets/vendor/js/menu.js"></script>
+
+    <!-- Vendors JS -->
+    <script src="/assets/vendor/libs/select2/select2.js"></script>
+    <script src="/assets/vendor/libs/apex-charts/apexcharts.js"></script>
+    <script src="/assets/vendor/libs/bootstrap-select/bootstrap-select.js"></script>
+
+    <!-- Main JS -->
+    <script src="/assets/vendor/libs/datatables-bs5/datatables-bootstrap5.js"></script>
+    <script src="/assets/vendor/libs/form-validation/bootstrap5.js"></script>
+    <script src="/assets/vendor/libs/swiper/swiper.js"></script>
+    <script src="/assets/js/main.js"></script>
+    <!-- Page JS -->
+    <script src="/assets/js/dashboards-analytics.js"></script>
+    <script src="/assets/js/forms-selects.js"></script>
+    <script src="/assets/vendor/libs/moment/moment.js"></script>
+    <script src="/assets/vendor/libs/flatpickr/flatpickr.js"></script>
+    <script src="/assets/vendor/libs/bootstrap-datepicker/bootstrap-datepicker.js"></script>
+    <script src="/assets/vendor/libs/bootstrap-daterangepicker/bootstrap-daterangepicker.js"></script>
+    <script src="/assets/vendor/libs/jquery-timepicker/jquery-timepicker.js"></script>
+    <script src="/assets/vendor/libs/pickr/pickr.js"></script>
+    <script src="/assets/vendor/libs/bloodhound/bloodhound.js"></script>
+    <script src="/assets/js/extended-ui-sweetalert2.js"></script>
+    <script src="/assets/vendor/libs/sweetalert2/sweetalert2.js"></script>
+    <script src="/assets/vendor/libs/toastr/toasterss.js"></script>
+    <script src="/assets/pdate/persian-date.min.js"></script>
+    <script src="/assets/js/tables-datatables-extensions.js"></script>
+    <script src="/assets/customvalidation/customvalidation.js"></script>
+    <script src="/assets/captchafiles/captcha.js"></script>
+    <script src="/assets/jspage/barname/userlayout/usermenulayout.js"></script>
+    <script>
+        //----اعمال هدر به ایجکس ها----
+        $(document).ajaxSend(function (event, xhr, settings) {
+            xhr.setRequestHeader('RequestVerificationToken', $("#RequestVerificationToken").val());
+        });
+        $(document).ajaxComplete(function (event, xhr, settings) {
+
+            //console.log(xhr.responseText)
+
+            if (xhr.responseText.includes(' <title>پنل کاربری | ورود به سامانه</title>')) {
+
+                window.location.href = '/Barname/Account/Login';
+            }
+        });
+        var currentUrl = window.location.pathname;
+        var pathParts = currentUrl.split("/");
+        var action = pathParts[pathParts.length - 1];
+        if (action == "Index") {
+            action = pathParts[pathParts.length - 2];
+        }
+        $(`#${action}`).addClass("active");
+
+        $('#ArrowIcon').on("click", function () {
+
+            if ($("#IconRight").hasClass("visually-hidden")) {
+
+                $("#IconRight").removeClass("visually-hidden");
+                $("#IconLeft").addClass("visually-hidden");
+            } else if ($("#IconLeft").hasClass("visually-hidden")) {
+
+                $("#IconLeft").removeClass("visually-hidden");
+                $("#IconRight").addClass("visually-hidden");
+            }
+
+        });
+    </script>
+
+
+</body>
+
+
+
+
+    <script src="/assets/jspage/pelak/pelak.js?v=qyDSq81HP_60WE3gL-dzzgW5fO7k6PBCtOsm0zdOPts"></script>
+    <script src="/assets/jspage/RealBarnameDetail/RealBarnameDetail.js?v=OoqqRywgjDItoP1eNm9Yt3IPrm8uvk1xHb-ZVCn839Q"></script>
+    <script src="/assets/vendor/libs/jquery-ajax-unobtrusive/jquery.unobtrusive-ajax.js"></script>
+    <script src="/assets/dist/jquery.datatables-2.min.js"></script>
+    <link href="/assets/vendor/libs/toastr/toastr.css" rel="stylesheet" />
+    <script src="/assets/vendor/libs/toastr/toastr.js"></script>
+
+
+</html>

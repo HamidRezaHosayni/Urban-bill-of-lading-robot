@@ -38,8 +38,10 @@ interface DriverListProps {
   onSend?: (driver: Driver) => void;
   onToggle?: (driver: Driver) => void;
   onOpenCreate?: () => void;
+  onRefresh?: () => void;
   onQueueProgress?: () => void;
   onDeleted?: (driverId: string) => void;
+  onReturnTrip?: (driver: Driver) => void;  // ← اضافه شد
   selectedIds?: Set<string>;
   onSelectionChange?: (ids: Set<string>) => void;
   autoSubmitPanel?: React.ReactNode;
@@ -47,8 +49,8 @@ interface DriverListProps {
 }
 
 export default function DriverList({
-  refreshKey, mode, onEdit, onSend, onToggle, onOpenCreate, onQueueProgress,
-  onDeleted, selectedIds, onSelectionChange, autoSubmitPanel, statsBarOverride,
+  refreshKey, mode, onEdit, onSend, onToggle, onOpenCreate, onQueueProgress, onRefresh,
+  onDeleted, onReturnTrip, selectedIds, onSelectionChange, autoSubmitPanel, statsBarOverride,
 }: DriverListProps) {
   const [isOpen, setIsOpen] = useState(true);
   const [pendingDelete, setPendingDelete] = useState<Driver | null>(null);
@@ -129,7 +131,6 @@ export default function DriverList({
     <>
       {mode === 'send' && autoSubmitPanel}
 
-      {/* نوار انتخاب چندگانه (فقط در تب send) */}
       {selectable && someSelected && (
         <div className="drv-fade mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-200 border-b-4 border-b-cyan-300 bg-gradient-to-l from-cyan-50 to-white p-3.5 dark:border-cyan-500/25 dark:border-b-cyan-950 dark:from-cyan-950/30 dark:to-slate-900/80">
           <div className="flex items-center gap-2">
@@ -236,10 +237,12 @@ export default function DriverList({
                       driver={driver}
                       index={index}
                       mode={mode}
+                      onRefresh={onRefresh ?? reload}
                       onEdit={mode === 'manage' ? onEdit : undefined}
                       onDelete={mode === 'manage' ? setPendingDelete : undefined}
                       onSend={mode === 'send' ? onSend : undefined}
                       onToggle={onToggle}
+                      onReturnTrip={mode === 'send' ? onReturnTrip : undefined}  // ← اضافه شد
                       selectable={selectable}
                       selected={currentSelection.has(driver._id)}
                       onSelectChange={handleToggleSelect}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertCircle, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload, X,
 } from 'lucide-react';
@@ -45,6 +45,36 @@ export default function ExcelUploader({ onImported }: { onImported?: () => void 
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<BatchResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleExport = async () => {
+    try {
+      toast.info('در حال آماده‌سازی فایل export...');
+      
+      const res = await api.get('/driver/export', {
+        responseType: 'blob',
+      });
+
+      // ساخت blob URL
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      
+      // نام فایل از header
+      const contentDisposition = res.headers['content-disposition'];
+      const filenameMatch = contentDisposition?.match(/filename="?(.+)"?/);
+      const filename = filenameMatch ? filenameMatch[1] : `drivers-backup-${new Date().toISOString().split('T')[0]}.xlsx`;
+      
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
+      toast.success('فایل backup با موفقیت دانلود شد.');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'خطا در دانلود فایل backup.');
+    }
+  };
 
   const downloadSample = () => {
     const ws = XLSX.utils.aoa_to_sheet([HEADERS, SAMPLE_ROW]);
@@ -110,6 +140,12 @@ export default function ExcelUploader({ onImported }: { onImported?: () => void 
           className="flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-300">
           <Download className="h-4 w-4" />
           دانلود فایل نمونه
+        </button>
+
+        <button type="button" onClick={handleExport}
+          className="flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-purple-200 bg-purple-500/10 px-4 py-2.5 text-xs font-medium text-purple-700 transition-colors hover:bg-purple-500/20 dark:border-purple-500/30 dark:text-purple-300">
+          <Download className="h-4 w-4" />
+          دانلود backup رانندگان
         </button>
 
         <div className="flex flex-1 items-center gap-2">

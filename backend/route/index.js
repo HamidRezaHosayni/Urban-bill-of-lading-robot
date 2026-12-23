@@ -10,7 +10,9 @@ import usersRouter from './users/index.js';
 import systemLogsRouter from './system-logs/index.js';
 import paymentRouter from './payment/index.js';
 import subscriptionRouter from './subscription/index.js';
-
+import otpRouter from './otp/index.js';
+import cityRoutes from './city/index.js';  
+import productRoutes from './product/index.js';
 
 
 const router = express.Router();
@@ -27,6 +29,10 @@ router.use('/users', usersRouter);
 router.use('/system-logs', systemLogsRouter);
 router.use('/payment', paymentRouter);
 router.use('/subscription', subscriptionRouter);
+router.use('/otp', otpRouter);
+router.use('/city', cityRoutes);
+router.use('/product', productRoutes);
+
 
 
 export default router;

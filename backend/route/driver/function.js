@@ -254,6 +254,130 @@ export const mapExcelRowToDriver = (row) => ({
 });
 
 
+// ═══════════════════════════════════════════════
+// تبدیل سند راننده به ردیف اکسل (برای Export)
+// ═══════════════════════════════════════════════
+
+export const mapDriverToExcelRow = (driver) => {
+  const d = driver.toObject ? driver.toObject() : driver;
+  const b = d.barnameData || {};
+  const src = b.source || {};
+  const dst = b.destination || {};
+
+  return {
+    // حساب کاربری
+    nationalCode: d.nationalCode || '',
+    password: d.password || '',
+
+    // راننده
+    driverFirstName: b.driverFirstName || '',
+    driverLastName: b.driverLastName || '',
+    driverMobile: b.driverMobile || '',
+    driverNationalCode: b.driverNationalCode || '',
+
+    // فرستنده
+    senderFirstName: b.senderFirstName || '',
+    senderLastName: b.senderLastName || '',
+    senderMobile: b.senderMobile || '',
+    senderNationalCode: b.senderNationalCode || '',
+    senderTelNumber: b.senderTelNumber || '',
+    senderPostalCode: b.senderPostalCode || '',
+
+    // گیرنده
+    receiverFirstName: b.receiverFirstName || '',
+    receiverLastName: b.receiverLastName || '',
+    receiverMobile: b.receiverMobile || '',
+    receiverNationalCode: b.receiverNationalCode || '',
+    receiverTelNumber: b.receiverTelNumber || '',
+    receiverPostalCode: b.receiverPostalCode || '',
+
+    // مبدأ
+    sourceAddress: src.address || '',
+    sourceCityName: src.cityName || '',
+    sourceCityId: src.cityId || 0,
+    sourcePostalCode: src.postalCode || '',
+    sourceCoordinates: JSON.stringify(src.coordinates || []),
+
+    // مقصد
+    destinationAddress: dst.address || '',
+    destinationCityName: dst.cityName || '',
+    destinationCityId: dst.cityId || 0,
+    destinationPostalCode: dst.postalCode || '',
+    destinationCoordinates: JSON.stringify(dst.coordinates || []),
+
+    // پلاک
+    t1: b.t1 || '',
+    t2: b.t2 || '',
+    t3: b.t3 || '',
+    t4: b.t4 || '',
+    truckId: b.truckId || 0,
+
+    // مالی
+    rent: b.rent || '',
+    preRent: b.preRent || '0',
+    postRent: b.postRent || '',
+    value: b.value || '',
+
+    // حمل
+    shippingStartDate: b.shippingStartDate || '',
+    shippingStartTime: b.shippingStartTime || '',
+
+    // کالاها
+    loadList: JSON.stringify(b.loadList || []),
+
+    // تنظیمات
+    SendSMS: b.SendSMS !== false,
+    IsCompanySender: b.IsCompanySender === true,
+    IsCompanyReceiver: b.IsCompanyReceiver === true,
+
+    // فیلدهای دیتابیس (برای backup کامل)
+    _id: String(d._id || ''),
+    groupId: d.groupId ? String(d.groupId) : '',
+    isActive: d.isActive !== false,
+    botStatus: d.botStatus || 'pending',
+    documentId: d.documentId || '',
+    trackingCode: d.trackingCode || '',
+    sentAt: d.sentAt ? new Date(d.sentAt).toISOString() : '',
+    lastStage: d.lastStage || '',
+    lastError: d.lastError || '',
+    lastWarning: d.lastWarning || '',
+    submissionMode: d.submissionMode || '',
+    attemptCount: d.attemptCount || 0,
+    lastAttemptAt: d.lastAttemptAt ? new Date(d.lastAttemptAt).toISOString() : '',
+    otpRequestsToday: d.otpRequestsToday || 0,
+    otpDailyLimit: d.otpDailyLimit || 2,
+    otpWrongCount: d.otpWrongCount || 0,
+    quotaResetAt: d.quotaResetAt ? new Date(d.quotaResetAt).toISOString() : '',
+    isOtpNeeded: d.isOtpNeeded || null,
+    otpVerifiedAt: d.otpVerifiedAt ? new Date(d.otpVerifiedAt).toISOString() : '',
+    blockedAt: d.blockedAt ? new Date(d.blockedAt).toISOString() : '',
+    manualOnly: d.manualOnly || false,
+    otpRequestDay: d.otpRequestDay || '',
+    otpReqCount: d.otpReqCount || 0,
+    otpUnfulfilledToday: d.otpUnfulfilledToday || 0,
+    otpWrongToday: d.otpWrongToday || 0,
+    dailySendLimit: d.dailySendLimit || 0,
+    dailySendCount: d.dailySendCount || 0,
+    dailySendDay: d.dailySendDay || '',
+    otpSource: d.otpSource || '',
+    otpAttempts: d.otpAttempts || 0,
+    otpAutoDocId: d.otpAutoDocId || '',
+    otpDetectedCode: d.otpDetectedCode || '',
+    otpDetectedAt: d.otpDetectedAt ? new Date(d.otpDetectedAt).toISOString() : '',
+    otpSubmittedDocId: d.otpSubmittedDocId || '',
+    tripEndAt: d.tripEndAt ? new Date(d.tripEndAt).toISOString() : '',
+    tripStartedAt: d.tripStartedAt ? new Date(d.tripStartedAt).toISOString() : '',
+    tripDistanceKm: d.tripDistanceKm || 0,
+    tripDurationMinutes: d.tripDurationMinutes || 0,
+    tripMode: d.tripMode || '',
+    createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : '',
+    updatedAt: d.updatedAt ? new Date(d.updatedAt).toISOString() : '',
+  };
+};
+
+
+
+
 export const bulkIdsSchema = z.object({
   driverIds: z.array(z.string().regex(/^[a-f\d]{24}$/i, 'شناسه نامعتبر')).min(1, 'حداقل یک راننده انتخاب کنید'),
 });

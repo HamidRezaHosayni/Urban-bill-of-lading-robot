@@ -34,6 +34,7 @@ export default function LocationPicker({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const drawnItemsRef = useRef<L.FeatureGroup | null>(null);
+  const tempMarkerRef = useRef<L.Marker | null>(null); // ← marker موقت
   const [pointCount, setPointCount] = useState(value.length);
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export default function LocationPicker({
     const map = L.map(mapContainerRef.current).setView(center, zoom);
     mapInstanceRef.current = map;
 
-    // لایه OpenStreetMap (رایگان و بدون تحریم)
+    // لایه OpenStreetMap
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
@@ -54,7 +55,7 @@ export default function LocationPicker({
     map.addLayer(drawnItems);
     drawnItemsRef.current = drawnItems;
 
-    // کنترل رسم (Leaflet.Draw)
+    // کنترل رسم
     const drawControl = new (L as any).Control.Draw({
       position: 'topleft',
       draw: {
@@ -104,6 +105,12 @@ export default function LocationPicker({
 
     // رویداد رسم جدید
     map.on((L as any).Draw.Event.CREATED, (e: any) => {
+      // پاک کردن marker موقت
+      if (tempMarkerRef.current) {
+        tempMarkerRef.current.remove();
+        tempMarkerRef.current = null;
+      }
+
       drawnItems.clearLayers();
       drawnItems.addLayer(e.layer);
       extractCoords(e.layer);
@@ -141,12 +148,43 @@ export default function LocationPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ← useEffect جدید برای حرکت نقشه و marker موقت
+  useEffect(() => {
+    if (!value || value.length === 0 || !mapInstanceRef.current) return;
+
+    const lastPoint = value[value.length - 1];
+    if (!lastPoint.lat || !lastPoint.lng) return;
+
+    // پاک کردن marker موقت قبلی
+    if (tempMarkerRef.current) {
+      tempMarkerRef.current.remove();
+      tempMarkerRef.current = null;
+    }
+
+    // فقط اگر لایه‌ای وجود ندارد، marker موقت اضافه کن
+    if (drawnItemsRef.current && drawnItemsRef.current.getLayers().length === 0) {
+      tempMarkerRef.current = L.marker([lastPoint.lat, lastPoint.lng]).addTo(mapInstanceRef.current);
+      tempMarkerRef.current
+        .bindPopup(`📍 ${lastPoint.lat.toFixed(4)}, ${lastPoint.lng.toFixed(4)}`)
+        .openPopup();
+    }
+
+    // حرکت نقشه
+    mapInstanceRef.current.setView([lastPoint.lat, lastPoint.lng], 14);
+
+    setPointCount(value.length);
+  }, [value]);
+
   const handleClear = () => {
     if (drawnItemsRef.current) {
       drawnItemsRef.current.clearLayers();
-      setPointCount(0);
-      onChange([]);
     }
+    if (tempMarkerRef.current) {
+      tempMarkerRef.current.remove();
+      tempMarkerRef.current = null;
+    }
+    setPointCount(0);
+    onChange([]);
   };
 
   return (
@@ -171,17 +209,13 @@ export default function LocationPicker({
       <div
         ref={mapContainerRef}
         className={`h-72 w-full rounded-xl border shadow-inner overflow-hidden ${
-          error
-            ? 'border-rose-500'
-            : 'border-slate-200 dark:border-white/10'
+          error ? 'border-rose-500' : 'border-slate-200 dark:border-white/10'
         }`}
       />
 
       <div className="flex items-start gap-2 rounded-lg bg-blue-50 dark:bg-blue-950/30 p-2.5 border border-blue-200 dark:border-blue-500/30">
         <Info className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-        <p className="text-[11px] leading-5 text-blue-800 dark:text-blue-200">
-          {hint}
-        </p>
+        <p className="text-[11px] leading-5 text-blue-800 dark:text-blue-200">{hint}</p>
       </div>
 
       <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -197,9 +231,7 @@ export default function LocationPicker({
         )}
       </p>
 
-      {error && (
-        <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
-      )}
+      {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
     </div>
   );
 }

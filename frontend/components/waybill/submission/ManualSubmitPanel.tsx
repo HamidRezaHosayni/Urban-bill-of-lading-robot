@@ -87,7 +87,7 @@ export default function ManualSubmitPanel({
     if (!driver) return;
     setRetrying(true);
     try {
-      const res = await api.post(`/waybill/submit/${driver._id}`, {});
+      const res = await api.post(`/waybill/submit/${driver._id}`, { mode: 'manual' });
       toast.success(res.data?.message || 'در صف قرار گرفت.');
       setTracking(true); onSubmitted();
     } catch (e: any) {
@@ -167,11 +167,25 @@ export default function ManualSubmitPanel({
     );
   }
 
+  // ─── منطق درست: فقط وضعیت راننده مهم است، نه شمارنده‌های منسوخ ───
   const otpActive = driver.botStatus === 'awaiting_otp' && msLeft(driver.otpExpiresAt) > 0;
   const lockActive = msLeft(driver.lockedUntil) > 0;
-  const quotaFull = driver.otpRequestsToday >= driver.otpDailyLimit;
   const busy = ['queued', 'running'].includes(driver.botStatus);
-  const formDisabled = busy || otpActive || lockActive || quotaFull || driver.botStatus === 'success';
+
+  // فرم فقط در این حالت‌ها غیرفعال است:
+  const formDisabled =
+    driver.botStatus === 'success' ||
+    busy ||
+    otpActive ||
+    lockActive;
+
+  // پیام مناسب برای هر حالت
+  const disabledMessage =
+    driver.botStatus === 'success' ? 'بارنامه ثبت نهایی شده است.'
+    : busy ? 'ارسال در جریان است…'
+    : otpActive ? 'کد پیامکی هنوز معتبر است؛ همان کد را وارد کنید.'
+    : lockActive ? 'تا پایان زمان قفل امکان ارسال نیست.'
+    : '';
 
   return (
     <div className="space-y-4">
@@ -198,11 +212,7 @@ export default function ManualSubmitPanel({
 
       {formDisabled ? (
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600 dark:border-white/10 dark:bg-slate-950/50 dark:text-slate-300">
-          {driver.botStatus === 'success' ? 'بارنامه ثبت نهایی شده است.'
-            : busy ? 'ارسال در جریان است…'
-            : quotaFull ? 'سقف ۲ درخواست کد امروز پر شده؛ تا فردا صبر کنید.'
-            : lockActive ? 'تا پایان زمان قفل امکان ارسال نیست.'
-            : 'کد پیامکی هنوز معتبر است؛ همان کد را وارد کنید.'}
+          {disabledMessage}
         </div>
       ) : (
         <>

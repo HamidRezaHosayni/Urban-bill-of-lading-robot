@@ -7,6 +7,7 @@ export const autoStartSchema = z.object({
   includeFailed: z.boolean().optional().default(true),
   driverIds: z.array(objectIdSchema).optional(),
   groupId: objectIdSchema.optional().nullable(),
+  alwaysOn: z.boolean().optional().default(true),  // ← تغییر از false به true
 });
 
 export const logsQuerySchema = z.object({
@@ -51,8 +52,7 @@ export const buildBotPayload = (driverDoc) => {
       DestinationAddress: dst.address, DestinationCityName: dst.cityName,
       destCityId: Number(dst.cityId) || 0,
       destLatM: d.lat, destLonM: d.lng, DestinationPostalCode: dst.postalCode,
-      t1: b.t1, t2: b.t2, t3: b.t3, t4: b.t4, truckId: Number(b.truckId) || 0,
-      rent: b.rent, preRent: b.preRent ?? '0', postRent: b.postRent, value: b.value,
+      t1: b.t1, t2: b.t2, t3: b.t3, t4: b.t4, truckId: Number(b.t1) || 0,  // truckId = t1      rent: b.rent, preRent: b.preRent ?? '0', postRent: b.postRent, value: b.value,
       SendSMS: b.SendSMS !== false,
       IsCompanySender: b.IsCompanySender === true,
       IsCompanyReceiver: b.IsCompanyReceiver === true,
@@ -78,23 +78,26 @@ export const mapBotResultToPatch = (result, mode) => {
     lastAttemptAt: now,
     lastError: null, lastWarning: null, lastStage: null,
     lockedUntil: null, lockReason: null,
-    otpRequestsToday: Number(q.otpRequestsToday) || 0,
-    otpDailyLimit: Number(q.otpDailyLimit) || DAILY_OTP_LIMIT,
     otpWrongCount: Number(q.otpWrongCount) || 0,
     quotaResetAt: q.quotaResetAt ? new Date(q.quotaResetAt) : null,
   };
 
-  if (result?.success) {
-    return {
-      ...base,
-      botStatus: 'awaiting_otp',
-      documentId: result.data?.documentId ? String(result.data.documentId) : null,
-      otpRequestedAt: now,
-      otpExpiresAt: minsFromNow(result.data?.otpValidityMinutes || 5),
-      lastStage: 'success',
-    };
-  }
 
+   if (result?.success) {
+    if (result.data?.isOtpNeeded === false) {
+      return { ...base, botStatus: 'success', isActive: true, isOtpNeeded: false,
+        documentId: String(result.data.documentId), trackingCode: result.data.trackingCode || null,
+        sentAt: now, otpVerifiedAt: now, otpRequestedAt: null, otpExpiresAt: null,
+        otpSubmittedDocId: null, lastStage: 'registered_without_otp' };
+    }
+    return { ...base, botStatus: 'awaiting_otp', isOtpNeeded: true,
+      documentId: String(result.data.documentId), otpRequestedAt: now,
+      otpExpiresAt: minsFromNow(result.data.otpValidityMinutes || 5),
+      otpDetectedCode: null, otpSubmittedDocId: null, otpAutoDocId: null, lastStage: 'success' };
+  }
+  
+
+  
   const err = result?.error ?? {};
   const stage = err.stage || 'unexpected';
   const patch = { ...base, lastStage: stage, lastError: err.message || 'خطای نامشخص' };

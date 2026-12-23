@@ -27,6 +27,7 @@
     "tesseract.js": "^7.0.0",
     "tough-cookie": "^6.1.0",
     "xlsx": "^0.18.5",
+    "xml2js": "^0.6.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

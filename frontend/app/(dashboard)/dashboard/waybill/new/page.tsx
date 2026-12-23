@@ -33,7 +33,6 @@ const BASE_TABS: TabItem[] = [
   { id: 'send', kind: 'send', label: 'ارسال بارنامه' },
 ];
 
-// ───────── محتوای تب ارسال: سوییچ ربات + آمار زنده ─────────
 function SendTabContent({ refreshKey, onProgress, groups }: {
   refreshKey: number;
   onProgress: () => void;
@@ -53,7 +52,6 @@ export default function NewWaybillPage() {
   const [selectedDriverIds, setSelectedDriverIds] = useState<Set<string>>(new Set());
   const createDraft = useRef<DriverFormValues>(createEmptyDriverValues());
 
-  // ───────── هوک‌ها (ترتیب درست) ─────────
   const bumpRefresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   const { groups, reload: reloadGroups } = useDriverGroups(refreshKey);
@@ -111,6 +109,17 @@ export default function NewWaybillPage() {
     }
   }, [bumpRefresh]);
 
+  // ← handler جدید برای بارنامه برگشت
+  const handleReturnTrip = useCallback(async (driver: Driver) => {
+    try {
+      const res = await api.post(`/driver/${driver._id}/reset-for-return`, {});
+      toast.success(res.data?.message || 'بارنامه برگشت آماده شد.');
+      bumpRefresh();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'خطا در آماده‌سازی بارنامه برگشت.');
+    }
+  }, [bumpRefresh]);
+
   const handleBulkActionDone = useCallback(() => {
     bumpRefresh();
   }, [bumpRefresh]);
@@ -129,7 +138,6 @@ export default function NewWaybillPage() {
 
   return (
     <div className="space-y-5">
-      {/* هدر صفحه */}
       <div>
         <h1 className="text-2xl font-bold text-slate-900 lg:text-3xl dark:text-white">ثبت بارنامه جدید</h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -137,7 +145,6 @@ export default function NewWaybillPage() {
         </p>
       </div>
 
-      {/* نوار تب‌ها */}
       <div className="drv-scroll flex gap-2 overflow-x-auto border-b border-slate-200 pb-px dark:border-white/10">
         {tabs.map((tab) => {
           const isActive = tab.id === active.id;
@@ -167,7 +174,6 @@ export default function NewWaybillPage() {
         })}
       </div>
 
-      {/* ───────── تب مدیریت رانندگان ───────── */}
       {active.kind === 'manage' && (
         <div className="space-y-5">
           <ExcelUploader onImported={bumpRefresh} />
@@ -216,7 +222,6 @@ export default function NewWaybillPage() {
         </div>
       )}
 
-      {/* ───────── تب ارسال بارنامه ───────── */}
       {active.kind === 'send' && (
         <div className="space-y-4">
           <SubmissionSettingsPanel
@@ -235,6 +240,7 @@ export default function NewWaybillPage() {
             onSend={openManualTab}
             onToggle={handleToggle}
             onDeleted={handleDeleted}
+            onReturnTrip={handleReturnTrip}
             onQueueProgress={bumpRefresh}
             selectedIds={selectedDriverIds}
             onSelectionChange={setSelectedDriverIds}
@@ -242,7 +248,6 @@ export default function NewWaybillPage() {
         </div>
       )}
 
-      {/* ───────── تب ویرایش ───────── */}
       {active.kind === 'edit' && active.driverId && (
         <DriverEditPanel
           driverId={active.driverId}
@@ -251,7 +256,6 @@ export default function NewWaybillPage() {
         />
       )}
 
-      {/* ───────── تب ارسال تکی ───────── */}
       {active.kind === 'manual' && (
         <ManualSubmitPanel
           driverId={manualDriverId}
