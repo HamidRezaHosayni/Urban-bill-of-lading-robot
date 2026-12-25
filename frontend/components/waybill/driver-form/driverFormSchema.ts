@@ -58,10 +58,6 @@ export const createEmptyDriverValues = (): DriverFormValues => ({
   postRent: '',
   value: '',
 
-  // حمل
-  shippingStartDate: '',   // تاریخ شروع حمل (YYYY/MM/DD)
-  shippingStartTime: '',   // ساعت شروع حمل (HH:MM)
-
   // لیست کالا
   loadList: [emptyLoadItem(1)],
 
@@ -99,14 +95,6 @@ const mobileRule = Yup.string()
 
 const requiredString = (label: string) =>
   Yup.string().trim().required(`${label} الزامی است`);
-
-// تاریخ شمسی YYYY/MM/DD
-const persianDateRule = Yup.string()
-  .matches(/^\d{4}\/\d{2}\/\d{2}$/, 'تاریخ باید به فرمت YYYY/MM/DD باشد');
-
-// ساعت HH:MM
-const timeRule = Yup.string()
-  .matches(/^\d{2}:\d{2}$/, 'ساعت باید به فرمت HH:MM باشد');
 
 // ─────────────────────────────────────────────────────
 // Schema مبدأ / مقصد — فقط شهر + مختصات اجباری
@@ -174,9 +162,8 @@ export const buildDriverSchema = (mode: DriverFormMode) =>
     postRent: Yup.string().matches(/^\d+$/, 'فقط عدد'), // اختیاری
     value: Yup.string().matches(/^\d+$/, 'فقط عدد').required('ارزش بار الزامی است'),
 
-    // ─── حمل (اجباری: تاریخ + ساعت شروع) ───
-    shippingStartDate: persianDateRule.required('تاریخ شروع حمل الزامی است'),
-    shippingStartTime: timeRule.required('ساعت شروع حمل الزامی است'),
+
+
 
     // ─── لیست کالا ───
     loadList: Yup.array()
@@ -250,9 +237,7 @@ export const toDriverPayload = (values: DriverFormValues, mode: DriverFormMode) 
       postRent: onlyDigits(values.postRent || ''),
       value: onlyDigits(values.value || ''),
 
-      // حمل
-      shippingStartDate: values.shippingStartDate || '',
-      shippingStartTime: values.shippingStartTime || '',
+
 
       // تنظیمات
       SendSMS: values.SendSMS !== false,

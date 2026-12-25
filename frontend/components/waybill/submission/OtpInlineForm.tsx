@@ -238,24 +238,19 @@ export default function OtpInlineForm({ driver, onDone }: { driver: Driver; onDo
 
   const finish = () => onDone?.();
 
-  const send = async (force = false) => {
+  const send = async () => {
     if (!/^\d{4,8}$/.test(code)) { toast.error('کد باید ۴ تا ۸ رقم باشد.'); return; }
     setBusy(true);
     try {
-      const res = await api.post(`/otp/verify/${driver._id}`, { code, force });
+      const res = await api.post(`/otp/verify/${driver._id}`, { code });
       toast.success(res.data?.message || 'بارنامه ثبت نهایی شد.');
       if (res.data?.trackingCode) toast.success(`کد رهگیری: ${res.data.trackingCode}`);
       setCode(''); setTouched(false); finish();
     } catch (e: any) {
       const d = e?.response?.data;
-      if (d?.needForce) {
-        setBusy(false);
-        if (window.confirm(`${d.message}\n\nآیا کد درست است و ارسال شود؟`)) return send(true);
-        return;
-      }
       toast.error(d?.message || 'اعتبارسنجی ناموفق بود.');
       if (d?.serverMessage) toast.error(`پیام سامانه: ${d.serverMessage}`);
-      if (d?.deactivated) toast.warning('راننده غیرفعال شد؛ ورود دستی همچنان ممکن است.');
+      if (d?.deactivated) toast.warning(`راننده غیرفعال شد (خطا: ${d?.failureCount ?? '?'}/2).`);
       finish();
     } finally { setBusy(false); }
   };
@@ -289,9 +284,14 @@ export default function OtpInlineForm({ driver, onDone }: { driver: Driver; onDo
           <span className="flex items-center gap-1 text-teal-700/90 dark:text-teal-300/90">
             <Hash className="h-3 w-3" /><span dir="ltr" className="font-mono font-bold">{driver.documentId || '—'}</span>
           </span>
+
           <span className="rounded-md border border-amber-300/70 bg-amber-50 px-2 py-0.5 font-bold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
             مهلت: <MiniCountdown iso={driver.otpExpiresAt} />
           </span>
+          <span className="rounded-md border border-rose-300/70 bg-rose-50 px-2 py-0.5 font-bold text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
+            خطا: {driver.otpFailureCount || 0}/2
+          </span>
+
           {isAuto && <span className="flex items-center gap-1 rounded-md bg-cyan-500/15 px-2 py-0.5 font-bold text-cyan-700 dark:text-cyan-300"><Bot className="h-3 w-3" />شناسایی خودکار</span>}
           {locked && <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-bold text-amber-700 dark:text-amber-300">یک بار ارسال شده</span>}
           <button type="button" onClick={() => setDiagOpen(true)} title="عیب‌یابی کامل"
@@ -304,42 +304,42 @@ export default function OtpInlineForm({ driver, onDone }: { driver: Driver; onDo
           <div className="h-full rounded-full bg-gradient-to-l from-teal-400 to-cyan-500 transition-all duration-1000" style={{ width: `${windowPct}%` }} />
         </div>
 
-        {!open ? (
+        {!open && (
           <p className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-            مهلت ۵ دقیقه تمام شده است؛ باید درخواست جدید ثبت شود.
+            مهلت ۵ دقیقه تمام شده است؛ ارسال دستی همچنان ممکن است (بدون فیلتر زمانی).
           </p>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <input type="text" inputMode="numeric" dir="ltr" maxLength={8} value={code} placeholder="------"
-              disabled={busy || verifying}
-              onChange={(e) => { setTouched(true); setCode(e.target.value.replace(/\D/g, '')); }}
-              onKeyDown={(e) => { if (e.key === 'Enter') send(false); }}
-              aria-label="کد پیامکی راننده"
-              className={cn('w-28 rounded-lg border px-2.5 py-1.5 text-center font-mono text-base font-bold tracking-[0.25em] outline-none transition-colors disabled:opacity-60',
-                isAuto ? 'border-cyan-400 bg-cyan-50 text-cyan-900 dark:border-cyan-500/40 dark:bg-cyan-500/10 dark:text-cyan-100'
-                  : 'border-slate-300 bg-white text-slate-900 focus:border-teal-500 dark:border-white/10 dark:bg-slate-950 dark:text-white')} />
-            <button type="button" onClick={() => send(false)} disabled={busy || verifying || code.length < 4}
-              className="flex cursor-pointer items-center gap-1.5 rounded-lg border-t border-teal-300/60 border-b-4 border-b-teal-800 bg-gradient-to-b from-teal-500 to-cyan-600 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-md transition-all hover:-translate-y-0.5 active:translate-y-0.5 active:border-b-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 dark:border-b-teal-950">
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}ارسال کد
-            </button>
-            <button type="button" onClick={poll} disabled={polling || verifying}
-              className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition-colors hover:text-teal-600 disabled:opacity-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-300">
-              <RefreshCw className={cn('h-3.5 w-3.5', polling && 'animate-spin')} />بررسی پنل
-            </button>
-            {locked && (
-              <button type="button" onClick={unlock}
-                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                <Unlock className="h-3.5 w-3.5" />بازکردن قفل
-              </button>
-            )}
-            {isAuto && (
-              <button type="button" onClick={() => { setTouched(true); setCode(''); }}
-                className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 underline-offset-2 hover:text-rose-600 hover:underline dark:text-slate-400">
-                پاک‌کردن و ورود دستی
-              </button>
-            )}
-          </div>
         )}
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="text" inputMode="numeric" dir="ltr" maxLength={8} value={code} placeholder="------"
+            disabled={busy || verifying}
+            onChange={(e) => { setTouched(true); setCode(e.target.value.replace(/\D/g, '')); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
+            aria-label="کد پیامکی راننده"
+            className={cn('w-28 rounded-lg border px-2.5 py-1.5 text-center font-mono text-base font-bold tracking-[0.25em] outline-none transition-colors disabled:opacity-60',
+              isAuto ? 'border-cyan-400 bg-cyan-50 text-cyan-900 dark:border-cyan-500/40 dark:bg-cyan-500/10 dark:text-cyan-100'
+                : 'border-slate-300 bg-white text-slate-900 focus:border-teal-500 dark:border-white/10 dark:bg-slate-950 dark:text-white')} />
+          <button type="button" onClick={() => send()} disabled={busy || verifying || code.length < 4}
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg border-t border-teal-300/60 border-b-4 border-b-teal-800 bg-gradient-to-b from-teal-500 to-cyan-600 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-md transition-all hover:-translate-y-0.5 active:translate-y-0.5 active:border-b-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 dark:border-b-teal-950">
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}ارسال کد
+          </button>
+          <button type="button" onClick={poll} disabled={polling || verifying}
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition-colors hover:text-teal-600 disabled:opacity-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-300">
+            <RefreshCw className={cn('h-3.5 w-3.5', polling && 'animate-spin')} />بررسی پنل
+          </button>
+          {locked && (
+            <button type="button" onClick={unlock}
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+              <Unlock className="h-3.5 w-3.5" />بازکردن قفل
+            </button>
+          )}
+          {isAuto && (
+            <button type="button" onClick={() => { setTouched(true); setCode(''); }}
+              className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 underline-offset-2 hover:text-rose-600 hover:underline dark:text-slate-400">
+              پاک‌کردن و ورود دستی
+            </button>
+          )}
+        </div>
+        
 
         {driver.lastError && <p className="text-[10px] leading-5 text-rose-600 dark:text-rose-400">{driver.lastError}</p>}
       </div>

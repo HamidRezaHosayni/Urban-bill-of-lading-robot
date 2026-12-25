@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useFormik } from 'formik';
 import { toast } from 'sonner';
+
 import {
-  CheckCircle2, Clock, Download, Loader2, MapPin, Package, RotateCcw, Send,
+  CheckCircle2, Download, Loader2, MapPin, Package, RotateCcw, Send,
   ShieldCheck, Truck, UserPlus, Users, Wallet, X,
 } from 'lucide-react';
+
 import { api } from '@/services/api';
 import type { DriverFormValues } from '../types';
 import { getIn } from '../utils';
@@ -71,12 +73,31 @@ export default function DriverForm({
         }
 
         onSuccess?.();
-      } catch (error: any) {
-        if (error?.response?.status === 409 && mode !== 'submit') {
-          setFieldError('nationalCode', 'این کد ملی قبلاً ثبت شده است');
+    } catch (error: any) {
+      const errorMessage = error?.response?.data?.message || 'خطا در ثبت اطلاعات.';
+      
+      // پیام‌های خاص برای validation
+      if (error?.response?.data?.errors) {
+        const errors = error.response.data.errors;
+        const cityErrors = errors.filter((e: any) => 
+          e.path?.includes('cityId') || e.message?.includes('شناسه شهر')
+        );
+        
+        if (cityErrors.length > 0) {
+          toast.error('لطفاً شهر مبدأ و مقصد را دوباره انتخاب کنید تا شناسه شهر به‌درستی ثبت شود.', {
+            duration: 5000,
+          });
+        } else {
+          toast.error(errorMessage);
         }
-        toast.error(error?.response?.data?.message || 'خطا در ثبت اطلاعات.');
-      } finally {
+      } else {
+        toast.error(errorMessage);
+      }
+      
+      if (error?.response?.status === 409 && mode !== 'submit') {
+        setFieldError('nationalCode', 'این کد ملی قبلاً ثبت شده است');
+      }
+    }finally {
         setSubmitting(false);
       }
     },
@@ -304,8 +325,8 @@ export default function DriverForm({
 
                 formik.setFieldValue('source.cityName', data.cityName);
                 formik.setFieldValue('source.address', data.address);
+                formik.setFieldValue('source.cityId', data.cityId);
                 formik.setFieldValue('source.coordinates', data.coordinates);
-                formik.setFieldValue('source.cityId', 0);
                 formik.setFieldTouched('source.cityName', true, false);
                 formik.setFieldTouched('source.address', true, false);
                 formik.setFieldTouched('source.coordinates', true, false);
@@ -335,8 +356,8 @@ export default function DriverForm({
               onChange={(data) => {
                 formik.setFieldValue('destination.cityName', data.cityName);
                 formik.setFieldValue('destination.address', data.address);
+                formik.setFieldValue('destination.cityId', data.cityId);
                 formik.setFieldValue('destination.coordinates', data.coordinates);
-                formik.setFieldValue('destination.cityId', 0);
                 formik.setFieldTouched('destination.cityName', true, false);
                 formik.setFieldTouched('destination.address', true, false);
                 formik.setFieldTouched('destination.coordinates', true, false);
@@ -368,24 +389,6 @@ export default function DriverForm({
           <FormField formik={formik} name="preRent" label="پیش‌کرایه" format="money" placeholder="0" />
           <FormField formik={formik} name="postRent" label="پس‌کرایه" format="money" placeholder="5,000,000" />
           <FormField formik={formik} name="value" label="ارزش بار" format="money" placeholder="100,000,000" />
-        </div>
-      </FormSection>
-      <FormSection title="اطلاعات حمل" icon={Clock} iconColor="text-orange-600 dark:text-orange-400">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <FormField
-            formik={formik}
-            name="shippingStartDate"
-            label="تاریخ شروع حمل"
-            placeholder="1405/09/30"
-            hint="فرمت: YYYY/MM/DD"
-          />
-          <FormField
-            formik={formik}
-            name="shippingStartTime"
-            label="ساعت شروع حمل"
-            placeholder="16:14"
-            hint="فرمت: HH:MM"
-          />
         </div>
       </FormSection>
 

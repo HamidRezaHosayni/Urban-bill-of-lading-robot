@@ -67,6 +67,7 @@ export interface Driver {
   tripDistanceKm?: number;
   tripDurationMinutes?: number;
   tripMode?: 'forward' | 'return' | null;
+  otpFailureCount?: number; otpFailureDay?: string;
 }
 
 export interface DriverStats {
@@ -109,8 +110,6 @@ export interface DriverFormValues {
   SendSMS: boolean;
   IsCompanySender: boolean;
   IsCompanyReceiver: boolean;
-  shippingStartDate: string;  // تاریخ شروع حمل
-  shippingStartTime: string;  // ساعت شروع حمل
 }
 
 export interface QueueResult {

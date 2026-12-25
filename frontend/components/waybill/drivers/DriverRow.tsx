@@ -1,10 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+
 import {
   ArrowLeftRight, BadgeCheck, BarChart3, Check, ChevronDown, Copy, CreditCard,
-  Hash, MapPin, Package, Pencil, Phone, Power, PowerOff, Send, Trash2, Truck, Users, X,
+  Hash, MapPin, Package, Pencil, Phone, Power, PowerOff, Send, ShieldAlert, Trash2, Truck, Users, X,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+
 import { toast } from 'sonner';
 import type { Driver, DriverSubmissionStats } from '../types';
 import { EMPTY_SUBMISSION_STATS } from '../types';
@@ -15,6 +18,7 @@ import DriverStatusBadge, { STATUS_META } from './DriverStatusBadge';
 import { TimeLeft } from '../submission/SubmissionStatusCard';
 import { useNow } from '../submission/useNow';
 import OtpInlineForm from '../submission/OtpInlineForm';
+import { api } from '@/services/api';
 
 function PlateChip({ driver }: { driver: Driver }) {
   const plate = plateParts(driver.barnameData);
@@ -101,6 +105,13 @@ function StatCounter({ stats, daily }: { stats: DriverSubmissionStats; daily?: D
             {dailyCount}/{dailyLimit}
           </span>
         )}
+        <span className={cn('rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums',
+          (daily?.otpFailureCount || 0) >= 2 ? 'bg-red-600/15 text-red-700 dark:text-red-300'
+            : (daily?.otpFailureCount || 0) === 1 ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+            : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300')}
+          title="خطاهای OTP امروز">
+          خطا: {daily?.otpFailureCount || 0}/2
+        </span>
       </div>
     </div>
   );
@@ -214,6 +225,25 @@ export default function DriverRow({
     } catch { toast.error('کپی کردن ممکن نشد.'); }
   };
 
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const handleToggle = () => {
+    const f = driver.otpFailureCount || 0;
+    if (driver.botStatus === 'blocked' && f >= 2) { setConfirmOpen(true); return; }
+    onToggle?.(driver);
+  };
+
+  const confirmActivate = async () => {
+    setConfirmBusy(true);
+    try {
+      await api.post(`/driver/${driver._id}/toggle-active`, { confirm: true });
+      toast.success('راننده فعال شد (فقط دستی).');
+      setConfirmOpen(false); onRefresh?.();
+    } catch (e: any) { toast.error(e?.response?.data?.message || 'فعال‌سازی ناموفق بود.'); }
+    finally { setConfirmBusy(false); }
+  };
+
   return (
     <article
       className={cn('drv-row-in group relative overflow-hidden rounded-2xl border border-b-4 transition-all duration-200 hover:-translate-y-0.5',
@@ -291,8 +321,8 @@ export default function DriverRow({
               <ChevronDown className={cn('h-4 w-4 transition-transform', expanded && 'rotate-180')} />
             </button>
 
-            {mode === 'send' && onToggle && (
-              <button type="button" onClick={() => onToggle(driver)} title={isActive ? 'غیرفعال کردن راننده' : 'فعال کردن راننده'}
+              {mode === 'send' && onToggle && (
+              <button type="button" onClick={handleToggle} title={isActive ? 'غیرفعال کردن راننده' : 'فعال کردن راننده'}
                 aria-label={isActive ? 'غیرفعال کردن' : 'فعال کردن'}
                 className={cn('cursor-pointer rounded-lg border p-2 transition-all hover:-translate-y-0.5',
                   isActive ? 'border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 hover:text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
@@ -447,6 +477,30 @@ export default function DriverRow({
             </table>
           </div>
         </div>
+      )}
+      {confirmOpen && createPortal(
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" onClick={() => setConfirmOpen(false)}>
+          <div className="w-full max-w-md rounded-2xl border border-rose-300/50 bg-white p-4 shadow-2xl dark:border-rose-500/30 dark:bg-slate-900" onClick={(e) => e.stopPropagation()}>
+            <h4 className="mb-2 flex items-center gap-2 text-sm font-bold text-rose-700 dark:text-rose-300">
+              <ShieldAlert className="h-4 w-4" />هشدار مسدودی
+            </h4>
+            <p className="text-[12px] leading-6 text-slate-600 dark:text-slate-300">
+              این راننده <b>{driver.otpFailureCount || 0}</b> بار خطای OTP داشته است.
+              در صورت خطای مجدد، سامانه حساب را مسدود می‌کند. آیا مطمئنید؟
+            </p>
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmOpen(false)}
+                className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-[12px] dark:border-white/10">
+                انصراف
+              </button>
+              <button type="button" onClick={confirmActivate} disabled={confirmBusy}
+                className="cursor-pointer rounded-lg bg-rose-600 px-3 py-1.5 text-[12px] font-bold text-white disabled:opacity-50">
+                {confirmBusy ? 'در حال فعال‌سازی…' : 'تایید و فعال‌سازی'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </article>
   );

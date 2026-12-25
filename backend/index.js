@@ -1,4 +1,4 @@
-import 'dotenv/config';   // ⚠️ باید اولین import باشد — قبل از هر سرویس
+import 'dotenv/config';   
 
 import express from 'express';
 import cors from 'cors';

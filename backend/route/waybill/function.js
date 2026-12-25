@@ -1,4 +1,64 @@
 import { z } from 'zod';
+import { readFileSync, existsSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+
+
+// ═══════════════════════════════════════════════
+// Cache شهرها برای fallback مختصات
+// ═══════════════════════════════════════════════
+
+const __filename_func = fileURLToPath(import.meta.url);
+const __dirname_func = dirname(__filename_func);
+const citiesPath = join(__dirname_func, '../../data/cities.json');
+
+let citiesCache = null;
+
+const loadCitiesCache = () => {
+  if (!citiesCache) {
+    try {
+      if (existsSync(citiesPath)) {
+        citiesCache = JSON.parse(readFileSync(citiesPath, 'utf-8'));
+        console.log(`✅ Cities cache loaded in waybill/function: ${citiesCache.provinces?.length || 0} provinces`);
+      }
+    } catch (error) {
+      console.error('❌ Error loading cities cache in waybill:', error.message);
+    }
+  }
+  return citiesCache;
+};
+
+const findCityCoordsFallback = (cityName) => {
+  if (!cityName) return null;
+  const data = loadCitiesCache();
+  if (!data?.provinces) return null;
+
+  const target = cityName.toLowerCase().trim();
+
+  // جستجوی دقیق
+  for (const province of data.provinces) {
+    for (const city of province.cities || []) {
+      if (city.name.toLowerCase() === target && city.lat && city.lng) {
+        return { lat: String(city.lat), lng: String(city.lng) };
+      }
+    }
+  }
+
+  // جستجوی partial
+  for (const province of data.provinces) {
+    for (const city of province.cities || []) {
+      const cn = city.name.toLowerCase();
+      if ((cn.includes(target) || target.includes(cn)) && city.lat && city.lng) {
+        return { lat: String(city.lat), lng: String(city.lng) };
+      }
+    }
+  }
+
+  return null;
+};
+
+
+
 
 export const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i, 'شناسه راننده نامعتبر است');
 
@@ -27,43 +87,105 @@ export const centerOfCoordinates = (coords = []) => {
   return { lat: (s.lat / pts.length).toFixed(7), lng: (s.lng / pts.length).toFixed(7) };
 };
 
+// انتخاب یک نقطهٔ تصادفی از نقاط رسم‌شده روی نقشه
+export const pickRandomCoordinate = (coords = []) => {
+  const pts = (Array.isArray(coords) ? coords : [])
+    .filter((c) => Number.isFinite(Number(c?.lat)) && Number.isFinite(Number(c?.lng)));
+  if (!pts.length) return null;
+  const p = pts[Math.floor(Math.random() * pts.length)];
+  return { lat: String(Number(p.lat)), lng: String(Number(p.lng)) };
+};
+
+
 const plain = (d) => (d?.toObject ? d.toObject() : d ?? {});
 
 export const buildBotPayload = (driverDoc) => {
   const driver = plain(driverDoc);
-  const b = plain(driver.barnameData);
+  const b = plain(driver.barnameData);  // ✅ این خط اضافه شد
   const src = plain(b.source), dst = plain(b.destination);
-  const s = centerOfCoordinates(src.coordinates), d = centerOfCoordinates(dst.coordinates);
+
+const DEFAULT_COORDS = { lat: '35.6892', lng: '51.3890' };
+// نقطهٔ تصادفی از نقاط کاربر → اگر نبود مرکز شهر → اگر نبود تهران
+const srcCoords = pickRandomCoordinate(src.coordinates)
+  || findCityCoordsFallback(src.cityName) || DEFAULT_COORDS;
+const dstCoords = pickRandomCoordinate(dst.coordinates)
+  || findCityCoordsFallback(dst.cityName) || DEFAULT_COORDS;
+
 
   return {
     nationalCode: driver.nationalCode,
     password: driver.password,
     barnameData: {
-      senderFirstName: b.senderFirstName, senderLastName: b.senderLastName,
-      senderMobile: b.senderMobile, senderNationalCode: b.senderNationalCode,
-      senderTelNumber: b.senderTelNumber, senderPostalCode: b.senderPostalCode,
-      receiverFirstName: b.receiverFirstName, receiverLastName: b.receiverLastName,
-      receiverMobile: b.receiverMobile, receiverNationalCode: b.receiverNationalCode,
-      receiverTelNumber: b.receiverTelNumber, receiverPostalCode: b.receiverPostalCode,
+      // راننده
+      driverFirstName: b.driverFirstName,
+      driverLastName: b.driverLastName,
+      driverMobile: b.driverMobile,
       driverNationalCode: b.driverNationalCode,
-      sourceAddress: src.address, sourceCityName: src.cityName,
+
+      // فرستنده
+      senderFirstName: b.senderFirstName,
+      senderLastName: b.senderLastName,
+      senderMobile: b.senderMobile,
+      senderNationalCode: b.senderNationalCode,
+      senderTelNumber: b.senderTelNumber,
+      senderPostalCode: b.senderPostalCode,
+
+      // گیرنده
+      receiverFirstName: b.receiverFirstName,
+      receiverLastName: b.receiverLastName,
+      receiverMobile: b.receiverMobile,
+      receiverNationalCode: b.receiverNationalCode,
+      receiverTelNumber: b.receiverTelNumber,
+      receiverPostalCode: b.receiverPostalCode,
+
+      // مبدأ
+      sourceAddress: src.address,
+      sourceCityName: src.cityName,
       sourceCityId: Number(src.cityId) || 0,
-      sourceLatM: s.lat, sourceLonM: s.lng, sourcePostalCode: src.postalCode,
-      DestinationAddress: dst.address, DestinationCityName: dst.cityName,
+      sourceLatM: srcCoords.lat,
+      sourceLonM: srcCoords.lng,
+      sourcePostalCode: src.postalCode,
+
+      // مقصد
+      DestinationAddress: dst.address,
+      DestinationCityName: dst.cityName,
       destCityId: Number(dst.cityId) || 0,
-      destLatM: d.lat, destLonM: d.lng, DestinationPostalCode: dst.postalCode,
-      t1: b.t1, t2: b.t2, t3: b.t3, t4: b.t4, truckId: Number(b.t1) || 0,  // truckId = t1      rent: b.rent, preRent: b.preRent ?? '0', postRent: b.postRent, value: b.value,
+      destLatM: dstCoords.lat,
+      destLonM: dstCoords.lng,
+      DestinationPostalCode: dst.postalCode,
+
+      // پلاک
+      t1: b.t1,
+      t2: b.t2,
+      t3: b.t3,
+      t4: b.t4,
+      truckId: Number(b.t1) || 0,
+
+      // مالی
+      rent: b.rent,
+      preRent: b.preRent ?? '0',
+      postRent: b.postRent,
+      value: b.value,
+
+      // تنظیمات
       SendSMS: b.SendSMS !== false,
       IsCompanySender: b.IsCompanySender === true,
       IsCompanyReceiver: b.IsCompanyReceiver === true,
+
+      // کالاها
       loadList: (b.loadList ?? []).map((it, i) => ({
-        ID: String(it.ID || i + 1), ProductId: String(it.ProductId),
-        Wheight: String(it.Wheight), PackTypeId: String(it.PackTypeId),
-        Description: it.Description ?? '', BoxNum: String(it.BoxNum || '1'), Name: it.Name,
+        ID: String(it.ID || i + 1),
+        ProductId: String(it.ProductId),
+        Wheight: String(it.Wheight),
+        PackTypeId: String(it.PackTypeId),
+        Description: it.Description ?? '',
+        BoxNum: String(it.BoxNum || '1'),
+        Name: it.Name,
       })),
     },
   };
 };
+
 
 const minsFromNow = (m) => new Date(Date.now() + (Number(m) || 0) * 60000);
 
@@ -88,12 +210,16 @@ export const mapBotResultToPatch = (result, mode) => {
       return { ...base, botStatus: 'success', isActive: true, isOtpNeeded: false,
         documentId: String(result.data.documentId), trackingCode: result.data.trackingCode || null,
         sentAt: now, otpVerifiedAt: now, otpRequestedAt: null, otpExpiresAt: null,
-        otpSubmittedDocId: null, lastStage: 'registered_without_otp' };
+        otpSubmittedDocId: null, lastStage: 'registered_without_otp',
+        manualOnly: false, otpFailureCount: 0 };
     }
+    
     return { ...base, botStatus: 'awaiting_otp', isOtpNeeded: true,
       documentId: String(result.data.documentId), otpRequestedAt: now,
       otpExpiresAt: minsFromNow(result.data.otpValidityMinutes || 5),
-      otpDetectedCode: null, otpSubmittedDocId: null, otpAutoDocId: null, lastStage: 'success' };
+      otpDetectedCode: null, otpSubmittedDocId: null, otpAutoDocId: null,
+      otpVerifiedAt: null, lastStage: 'success' };
+
   }
   
 
@@ -158,6 +284,7 @@ export const mapBotResultToPatch = (result, mode) => {
       };
   }
 };
+
 
 export const isCriticalResult = (patch) => patch.botStatus === 'blocked';
 

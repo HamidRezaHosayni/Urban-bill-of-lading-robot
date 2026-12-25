@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { tehranDayKey } from '../../service/driver_service.js';
 
 export const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i, 'شناسه نامعتبر است');
 
@@ -40,6 +41,9 @@ export const mapVerifyResultToPatch = (result, source) => {
       lastStage: 'otp_verified',
       lastError: null,
       otpWrongCount: 0,
+      manualOnly: false,
+      otpFailureCount: 0,
+      otpFailureDay: tehranDayKey(),
     };
   }
 

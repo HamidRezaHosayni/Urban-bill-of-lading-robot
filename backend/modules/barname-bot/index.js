@@ -363,25 +363,54 @@ async function extractCookies(client, url = BASE_URL) {
 }
 
 function validateBarnameData(b) {
-  const required = [
-    ['senderFirstName', 'نام فرستنده'], ['senderLastName', 'نام خانوادگی فرستنده'],
-    ['senderMobile', 'موبایل فرستنده'], ['senderNationalCode', 'کد ملی فرستنده'],
-    ['receiverFirstName', 'نام گیرنده'], ['receiverLastName', 'نام خانوادگی گیرنده'],
-    ['receiverMobile', 'موبایل گیرنده'], ['receiverNationalCode', 'کد ملی گیرنده'],
-    ['driverNationalCode', 'کد ملی راننده'],
-    ['sourceAddress', 'آدرس مبدأ'], ['sourceCityName', 'شهر مبدأ'],
-    ['sourceLatM', 'عرض مبدأ'], ['sourceLonM', 'طول مبدأ'],
-    ['DestinationAddress', 'آدرس مقصد'], ['DestinationCityName', 'شهر مقصد'],
-    ['destLatM', 'عرض مقصد'], ['destLonM', 'طول مقصد'],
-    ['t1', 'پلاک t1'], ['t2', 'پلاک t2'], ['t3', 'پلاک t3'], ['t4', 'پلاک t4'],
-    ['rent', 'کرایه'], ['value', 'ارزش بار'], ['loadList', 'لیست کالاها'],
-  ];
+  if (!b) return { valid: false, missingRequired: ['barnameData خالی است'] };
+
   const missing = [];
-  for (const [f, label] of required) {
-    const v = b[f];
-    if (v === undefined || v === null || v === '') missing.push(label);
+
+  // ─── راننده ───
+  if (!b.driverFirstName?.trim()) missing.push('نام راننده');
+  if (!b.driverLastName?.trim()) missing.push('نام خانوادگی راننده');
+  if (!b.driverNationalCode?.trim()) missing.push('کد ملی راننده');
+
+  // ─── فرستنده ───
+  if (!b.senderFirstName?.trim()) missing.push('نام فرستنده');
+  if (!b.senderLastName?.trim()) missing.push('نام خانوادگی فرستنده');
+  if (!b.senderMobile?.trim()) missing.push('موبایل فرستنده');
+
+  // ─── گیرنده ───
+  if (!b.receiverFirstName?.trim()) missing.push('نام گیرنده');
+  if (!b.receiverLastName?.trim()) missing.push('نام خانوادگی گیرنده');
+  if (!b.receiverMobile?.trim()) missing.push('موبایل گیرنده');
+
+  // ─── مبدأ (flat) ───
+  if (!b.sourceCityName?.trim()) missing.push('شهر مبدأ');
+  if (!b.sourceAddress?.trim()) missing.push('آدرس مبدأ');
+  if (!b.sourceLatM || !b.sourceLonM) {
+    missing.push('مختصات مبدأ (حداقل یک نقطه روی نقشه)');
   }
-  if (Array.isArray(b.loadList) && b.loadList.length === 0) missing.push('لیست کالاها (حداقل یک کالا)');
+
+  // ─── مقصد (flat) ───
+  if (!b.DestinationCityName?.trim()) missing.push('شهر مقصد');
+  if (!b.DestinationAddress?.trim()) missing.push('آدرس مقصد');
+  if (!b.destLatM || !b.destLonM) {
+    missing.push('مختصات مقصد (حداقل یک نقطه روی نقشه)');
+  }
+
+  // ─── پلاک ───
+  if (!b.t1?.trim()) missing.push('بخش اول پلاک (t1)');
+  if (!b.t2?.trim()) missing.push('بخش دوم پلاک (t2)');
+  if (!b.t3?.trim()) missing.push('بخش سوم پلاک (t3 - حرف)');
+  if (!b.t4?.trim()) missing.push('بخش چهارم پلاک (t4 - کد ایران)');
+
+  // ─── مالی ───
+  if (!b.rent?.trim()) missing.push('کرایه');
+  if (!b.value?.trim()) missing.push('ارزش بار');
+
+  // ─── کالاها ───
+  if (!Array.isArray(b.loadList) || b.loadList.length === 0) {
+    missing.push('لیست کالاها (حداقل یک کالا)');
+  }
+
   return { valid: missing.length === 0, missingRequired: missing };
 }
 
@@ -405,10 +434,31 @@ export async function registerInitial(userData) {
     if (!nationalCode || !password || !barnameData) {
       return botError('validation', 'اطلاعات ورودی ناقص است.');
     }
-    const v = validateBarnameData(barnameData);
-    if (!v.valid) {
-      return botError('validation', 'فیلدهای ضروری وجود ندارند:', { missingFields: v.missingRequired });
-    }
+const v = validateBarnameData(barnameData);
+if (!v.valid) {
+  log('registerInitial', '❌ فیلدهای missing:', v.missingRequired, 'error');
+  log('registerInitial', '📋 ساختار barnameData:', {
+    driverFirstName: barnameData.driverFirstName,
+    driverLastName: barnameData.driverLastName,
+    driverNationalCode: barnameData.driverNationalCode,
+    senderFirstName: barnameData.senderFirstName,
+    senderLastName: barnameData.senderLastName,
+    senderMobile: barnameData.senderMobile,
+    receiverFirstName: barnameData.receiverFirstName,
+    receiverLastName: barnameData.receiverLastName,
+    receiverMobile: barnameData.receiverMobile,
+    source: barnameData.source,
+    destination: barnameData.destination,
+    t1: barnameData.t1,
+    t2: barnameData.t2,
+    t3: barnameData.t3,
+    t4: barnameData.t4,
+    rent: barnameData.rent,
+    value: barnameData.value,
+    loadList: barnameData.loadList?.length || 0,
+  }, 'error');
+  return botError('validation', `فیلدهای ضروری وجود ندارند: ${v.missingRequired.join('، ')}`, { missingFields: v.missingRequired });
+}
 
     const quota = await getQuota(nationalCode);
 
@@ -604,6 +654,7 @@ export async function registerInitial(userData) {
     const solvedForm = await solveCaptcha(formCapImg, 'form');
     await humanDelay(TIMINGS.REQUEST_DELAY_MS, TIMINGS.DELAY_JITTER_MS);
 
+
     // ───────── ۸) Payload ─────────
     const registerPayload = new URLSearchParams({
       IsDraft: 'false',
@@ -643,13 +694,26 @@ export async function registerInitial(userData) {
       DNTCaptchaInputText: solvedForm,
       DNTCaptchaToken: formCapToken,
       capToken: '',
-      SelfDeclaredTimeOfStartShipment: getPersianDateTime(10),
+      SelfDeclaredTimeOfStartShipment: getPersianDateTime(30),
       IsCompanySender: String(barnameData.IsCompanySender ?? false),
       IsCompanyReceiver: String(barnameData.IsCompanyReceiver ?? false),
     });
 
     // ───────── ۹) POST ثبت (۳ تلاش با timeout 90s) ─────────
     registerPhase = 'sent';
+
+    log('RegisterPayload', 'فیلدهای مکانی ارسالی', {
+        sourceCityName: registerPayload.get('sourceCityName'),
+        sourceAddress: registerPayload.get('sourceAddress'),
+        sourceLatM: registerPayload.get('sourceLatM'),
+        sourceLonM: registerPayload.get('sourceLonM'),
+        sourcePostalCode: registerPayload.get('sourcePostalCode'),
+        DestinationCityName: registerPayload.get('DestinationCityName'),
+        destLatM: registerPayload.get('destLatM'),
+        destLonM: registerPayload.get('destLonM'),
+        loadList: registerPayload.get('loadList'),
+      }, 'info');
+
     const regTry = await withRetry(
       () => httpPost(client, URLS.REGISTER_API, registerPayload.toString(), {
         RequestVerificationToken: formCsrf, Referer: URLS.FORM_PAGE,
@@ -796,14 +860,6 @@ export async function registerInitial(userData) {
       },
     };
 
-
-
-
-
-
-
-
-
   } catch (error) {
     log('registerInitial', 'خطای غیرمنتظره', error.message, 'error');
     return botError('unexpected', `خطای غیرمنتظره: ${error.message}`, {
@@ -812,59 +868,35 @@ export async function registerInitial(userData) {
     });
   }
 }
-
 // ═══════════════════════════════════════════════
 // تأیید OTP — قوانین ۵ دقیقه / ۱ خطای بخشیده / ۱۰ ساعت
 // ═══════════════════════════════════════════════
 export async function verifyOtp(otpData) {
   try {
     await connectRedis();
-    const { nationalCode, code } = otpData || {};
+    const { nationalCode, code, manual = false } = otpData || {};
     if (!nationalCode || !code) return botError('validation', 'nationalCode و code الزامی هستند.');
 
     const quota = await getQuota(nationalCode);
-
-    if (quota.blockedUntil && new Date(quota.blockedUntil) > new Date()) {
+    if (!manual && quota.blockedUntil && new Date(quota.blockedUntil) > new Date()) {
       const hours = Math.ceil((new Date(quota.blockedUntil) - Date.now()) / 3600000);
-      return botError('blocked', `حساب حدود ${hours} ساعت مسدود است.`, {
-        blockedUntil: quota.blockedUntil, blockReason: quota.blockReason,
-        remainingBlockHours: hours, ...quotaInfo(quota),
-      });
+      return botError('blocked', `حساب حدود ${hours} ساعت مسدود است.`, { blockedUntil: quota.blockedUntil, blockReason: quota.blockReason, remainingBlockHours: hours, ...quotaInfo(quota) });
     }
 
     const record = await getUserRecord(nationalCode);
-
-
     if (!record) return botError('not_found', 'رکوردی یافت نشد. ابتدا درخواست ثبت ارسال کنید.');
-
     if (!record.sessionCookies || !String(record.sessionCookies).trim()) {
-      return botError('session_missing',
-        'کوکی نشست ذخیره نشده است؛ ارسال کد ممکن نیست. ثبت اولیه باید دوباره انجام شود.',
-        { retryable: false, documentId: record.documentId });
+      return botError('session_missing', 'کوکی نشست ذخیره نشده است؛ ثبت اولیه باید دوباره انجام شود.', { retryable: false, documentId: record.documentId });
     }
 
     const validity = record.otpValidityMinutes || TIMINGS.OTP_VALIDITY_MINUTES;
-
-    // ───────── مهلت ۵ دقیقه ─────────
-    if (isOtpExpired(record.otpSentAt, validity)) {
+    if (!manual && isOtpExpired(record.otpSentAt, validity)) {
       const unfulfilled = quota.unfulfilled + 1;
       await patchQuota(nationalCode, { unfulfilled });
       await deleteUserRecord(nationalCode);
-
-      if (unfulfilled >= TIMINGS.DAILY_OTP_LIMIT) {
-        const { resetAt } = tehranDayInfo();
-        await patchQuota(nationalCode, {
-          blockedUntil: resetAt.toISOString(), blockReason: 'daily_otp_limit',
-        });
-        return botError('daily_otp_limit',
-          `کد منقضی شد و امروز ${unfulfilled} بار کد بی‌پاسخ داشتید. تا فردا امکان درخواست نیست.`,
-          { blockedUntil: resetAt.toISOString(), blockReason: 'daily_otp_limit', ...quotaInfo(quota) });
-      }
-
-      return botError('otp_expired',
-        `مهلت ۵ دقیقه‌ای کد تمام شد. می‌توانید دوباره درخواست دهید (${unfulfilled}/${TIMINGS.DAILY_OTP_LIMIT}).`,
-        { otpRequestsToday: unfulfilled, otpDailyLimit: TIMINGS.DAILY_OTP_LIMIT });
+      return botError('otp_expired', `مهلت ۵ دقیقه‌ای کد تمام شد.`, { otpRequestsToday: unfulfilled, otpDailyLimit: TIMINGS.DAILY_OTP_LIMIT });
     }
+
 
     // ───────── ارسال کد ─────────
     const client = createHttpClient(true);
@@ -888,40 +920,27 @@ export async function verifyOtp(otpData) {
       { RequestVerificationToken: record.formCsrfToken, Referer: URLS.FORM_PAGE });
 
     if (otpRes.status !== 200) {
-      return botError('otp_expired', `خطا در ارسال کد (Status: ${otpRes.status}).`,
+      return botError('unexpected', `خطای موقت سرور سامانه (Status: ${otpRes.status}). چند دقیقه بعد دوباره تلاش کنید.`,
         { retryable: true, serverResponse: safeBody(otpRes.data) });
     }
 
     let parsed;
     try { parsed = typeof otpRes.data === 'string' ? JSON.parse(otpRes.data) : otpRes.data; }
-    catch { return botError('otp_expired', 'پاسخ سرور قابل تحلیل نیست.', { retryable: true }); }
+    catch { return botError('unexpected', 'پاسخ سرور قابل تحلیل نیست.', { retryable: true }); }
 
     // ───────── کد اشتباه ─────────
     if (!parsed?.success || parsed?.data?.resultCode !== 200) {
       const wrong = quota.wrong + 1;
       await patchQuota(nationalCode, { wrong });
-
-      if (wrong > TIMINGS.OTP_WRONG_TOLERANCE) {
+      if (!manual && wrong > TIMINGS.OTP_WRONG_TOLERANCE) {
         const until = hoursFromNow(TIMINGS.BLOCK_HOURS).toISOString();
         await patchQuota(nationalCode, { blockedUntil: until, blockReason: 'otp_wrong_twice' });
         await deleteUserRecord(nationalCode);
-        return botError('otp_wrong_blocked',
-          `کد برای بار دوم اشتباه وارد شد. حساب ${TIMINGS.BLOCK_HOURS} ساعت مسدود شد.`,
-          { blockedUntil: until, blockReason: 'otp_wrong_twice',
-            remainingBlockHours: TIMINGS.BLOCK_HOURS, otpWrongCount: wrong });
+        return botError('otp_wrong_blocked', `کد اشتباه؛ حساب ${TIMINGS.BLOCK_HOURS} ساعت مسدود شد.`, { blockedUntil: until, blockReason: 'otp_wrong_twice', remainingBlockHours: TIMINGS.BLOCK_HOURS, otpWrongCount: wrong });
       }
-
-      const remainingOtpMinutes = Math.max(1, Math.ceil(
-        (record.otpSentAt + validity * 60000 - Date.now()) / 60000
-      ));
-      return botError('otp_wrong',
-        `کد اشتباه بود. یک بار بخشیده شد؛ ${remainingOtpMinutes} دقیقه فرصت دارید کد درست را وارد کنید. دفعه بعد اشتباه = ${TIMINGS.BLOCK_HOURS} ساعت مسدودی.`,
-        {
-          otpWrongCount: wrong, remainingOtpMinutes,
-          documentId: record.documentId, canRetryCode: true,
-          warning: 'در تلاش بعدی حتماً کد درست را وارد کنید.',
-        });
+      return botError('otp_wrong', 'کد واردشده اشتباه است.', { otpWrongCount: wrong, documentId: record.documentId, canRetryCode: true });
     }
+
 
     // ───────── موفق: کد رهگیری ─────────
     let trackingCode = '';

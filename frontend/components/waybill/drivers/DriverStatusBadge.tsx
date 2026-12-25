@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  AlertTriangle, Bot, CheckCircle2, Clock, Loader2, Lock, MessageSquare, ShieldAlert,
+  AlertTriangle, Bot, CheckCircle2, Clock, Loader2, Lock, MessageSquare, ShieldAlert, Truck,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { BotStatus } from '../types';
@@ -17,6 +17,7 @@ export const STATUS_META: Record<BotStatus, { label: string; icon: LucideIcon; c
   failed: { label: 'ناموفق', icon: AlertTriangle, chip: 'bg-rose-500/12 text-rose-700 border-rose-300/70 dark:text-rose-300 dark:border-rose-500/30', dot: 'bg-rose-500', ring: 'ring-rose-400/50' },
   locked: { label: 'قفل موقت', icon: Lock, chip: 'bg-amber-500/12 text-amber-700 border-amber-300/70 dark:text-amber-300 dark:border-amber-500/30', dot: 'bg-amber-500', ring: 'ring-amber-400/50' },
   blocked: { label: 'مسدود', icon: ShieldAlert, chip: 'bg-red-600/12 text-red-700 border-red-400/70 dark:text-red-300 dark:border-red-500/40', dot: 'bg-red-600', ring: 'ring-red-500/50' },
+  in_trip: { label: 'ثبت شده · در سفر', icon: Truck, chip: 'bg-emerald-500/12 text-emerald-700 border-emerald-300/70 dark:text-emerald-300 dark:border-emerald-500/30', dot: 'bg-emerald-500', ring: 'ring-emerald-400/50' },
 };
 
 export default function DriverStatusBadge({ status, size = 'md' }: { status: BotStatus; size?: 'sm' | 'md' }) {

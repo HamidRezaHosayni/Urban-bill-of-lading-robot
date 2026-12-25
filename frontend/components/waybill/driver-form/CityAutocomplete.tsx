@@ -2,12 +2,13 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { Search, MapPin, Loader2 } from 'lucide-react';
-import { api } from '@/services/api';
 import { toast } from 'sonner';
+import { api } from '@/services/api';
 
 interface CityResult {
   province: string;
   city: string;
+  cityId: number;
   address: string;
   lat: number | null;
   lng: number | null;
@@ -16,7 +17,7 @@ interface CityResult {
 interface CityAutocompleteProps {
   label: string;
   value: string;
-  onChange: (data: { cityName: string; address: string; coordinates: Array<{lat: number; lng: number}> }) => void;
+  onChange: (data: { cityName: string; address: string; cityId: number; coordinates: Array<{lat: number; lng: number}> }) => void;
   placeholder?: string;
 }
 
@@ -79,25 +80,18 @@ export default function CityAutocomplete({ label, value, onChange, placeholder }
     };
   }, [query]);
 
-  const handleSelect = (item: CityResult) => {
-    const cityName = item.city;
-    const address = item.address;
-    const coordinates = item.lat && item.lng ? [{ lat: item.lat, lng: item.lng }] : [];
+const handleSelect = (item: CityResult) => {
+  const cityName = item.city;
+  const address = item.address;
+  const coordinates = item.lat && item.lng ? [{ lat: item.lat, lng: item.lng }] : [];
+  const cityId = item.cityId || 0;  // ← cityId از API می‌آید
 
- // ← این خط را اضافه کنید
-  if (coordinates.length === 0) {
-    toast.error(`مختصات شهر ${cityName} یافت نشد!`);
-  } else {
-    toast.success(`مختصات: ${coordinates[0].lat}, ${coordinates[0].lng}`);
-  }
+  setQuery(cityName);
+  setIsOpen(false);
+  setResults([]);
 
-
-    setQuery(cityName);
-    setIsOpen(false);
-    setResults([]);
-
-    onChange({ cityName, address, coordinates });
-  };
+  onChange({ cityName, address, cityId, coordinates });
+};
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {

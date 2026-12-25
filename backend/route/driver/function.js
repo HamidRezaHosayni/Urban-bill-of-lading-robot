@@ -66,7 +66,10 @@ export const barnameDataSchema = z.object({
   t2: z.string().trim().min(1, 'بخش دوم پلاک الزامی است'),
   t3: z.string().trim().min(1, 'بخش سوم پلاک الزامی است'),
   t4: z.string().trim().min(1, 'بخش چهارم پلاک الزامی است'),
-  truckId: z.number({ invalid_type_error: 'شناسه کامیون باید عدد باشد' }).int().positive(),
+  truckId: z.number({ invalid_type_error: 'شناسه کامیون باید عدد باشد' })
+  .int().positive()
+  .optional()
+  .default(0),
 
   rent: z.string().trim().regex(/^\d+$/, 'کرایه فقط عدد است'),
   preRent: z.string().trim().regex(/^\d*$/, 'پیش‌کرایه فقط عدد است').default('0'),
@@ -242,8 +245,7 @@ export const mapExcelRowToDriver = (row) => ({
     },
 
     t1: s(row.t1), t2: s(row.t2), t3: s(row.t3), t4: s(row.t4),
-    truckId: Number(toEnglishDigits(row.truckId)) || 0,
-
+    truckId: Number(toEnglishDigits(row.truckId)) || Number(toEnglishDigits(row.t1)) || 0,
     rent: d(row.rent),
     preRent: d(row.preRent) || '0',
     postRent: d(row.postRent),
@@ -318,9 +320,6 @@ export const mapDriverToExcelRow = (driver) => {
     postRent: b.postRent || '',
     value: b.value || '',
 
-    // حمل
-    shippingStartDate: b.shippingStartDate || '',
-    shippingStartTime: b.shippingStartTime || '',
 
     // کالاها
     loadList: JSON.stringify(b.loadList || []),

@@ -52,8 +52,8 @@ const barnameDataSchema = new mongoose.Schema({
   t2: { type: String, required: true, trim: true },
   t3: { type: String, required: true, trim: true },
   t4: { type: String, required: true, trim: true },
-  truckId: { type: Number, required: true },
-
+  truckId: { type: Number, default: 0 },
+  
   rent: { type: String, required: true, trim: true },
   preRent: { type: String, default: '0', trim: true },
   postRent: { type: String, required: true, trim: true },
@@ -112,6 +112,10 @@ const driverSchema = new mongoose.Schema({
   otpReqCount: { type: Number, default: 0 },
   otpUnfulfilledToday: { type: Number, default: 0 },
   otpWrongToday: { type: Number, default: 0 },
+
+    // ─── شمارنده واحد خطای OTP (منبع تصمیم‌گیری) ───
+  otpFailureCount: { type: Number, default: 0 },
+  otpFailureDay: { type: String, default: '' },
 
   // ─── سقف ارسال روزانه (کنترل کاربر) ───
   dailySendLimit: { type: Number, default: 0 },

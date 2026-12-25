@@ -23,7 +23,8 @@ const HEADERS = [
   'sourceAddress', 'sourceCityName', 'sourceCityId', 'sourcePostalCode', 'sourceCoordinates',
   'destinationAddress', 'destinationCityName', 'destinationCityId', 'destinationPostalCode', 'destinationCoordinates',
   't1', 't2', 't3', 't4', 'truckId',
-  'rent', 'preRent', 'postRent', 'value', 'loadList',
+  'rent', 'preRent', 'postRent', 'value',
+  'loadList',
 ];
 
 const SAMPLE_ROW = [

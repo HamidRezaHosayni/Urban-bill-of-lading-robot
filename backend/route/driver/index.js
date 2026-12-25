@@ -14,7 +14,8 @@ import {
   mapDriverToExcelRow
 } from './function.js';
 
-import { unblockDriver } from '../../service/driver_service.js';
+import { getSubmissionStatsForDrivers } from '../../service/submission_service.js';
+import { unblockDriver, otpFailureOf, OTP_FAILURE_MAX } from '../../service/driver_service.js';
 import { fetchLastBarname } from '../../modules/barname-bot/index.js';
 
 
@@ -43,6 +44,8 @@ import { resetDriverForReturn } from '../../service/driver_service.js';
 import { driverFullName } from '../waybill/function.js';
 
 const router = express.Router();
+
+const DEFAULT_STATS = { total:0, success:0, failed:0, issued:0, awaiting:0, blocked:0, locked:0, auto:0, manual:0, successRate:0, lastAttemptAt:null, lastOk:false, lastMessage:'', otpUnfulfilled:0, otpWrong:0 };
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -83,7 +86,9 @@ router.post('/', authMiddleware, async (req, res) => {
     if (!parsed.success) {
       return res.status(400).json({
         success: false,
-        message: parsed.error.errors[0]?.message || 'اطلاعات واردشده نامعتبر است',
+        message: parsed.error.issues?.[0]?.message 
+        || parsed.error.errors?.[0]?.message 
+        || 'اطلاعات واردشده نامعتبر است',
         errors: parsed.error.errors,
       });
     }
@@ -402,6 +407,8 @@ router.get('/', authMiddleware, async (req, res) => {
     );
 
     // اضافه کردن نام گروه به هر راننده
+      const statsMap = await getSubmissionStatsForDrivers(req.user._id, items.map((i) => i._id));
+
     const enrichedItems = await Promise.all(
       items.map(async (item) => {
         let groupName = null;
@@ -409,11 +416,12 @@ router.get('/', authMiddleware, async (req, res) => {
           try {
             const group = await DriverGroupModel.findById(item.groupId).select('name').lean();
             groupName = group?.name || null;
-          } catch {
-            groupName = null;
-          }
+          } catch { groupName = null; }
         }
-        return { ...item, groupName };
+        const st = { ...(statsMap[String(item._id)] || DEFAULT_STATS) };
+        st.otpUnfulfilled = item.otpUnfulfilledToday || 0;
+        st.otpWrong = item.otpWrongToday || 0;
+        return { ...item, groupName, submissionStats: st };
       })
     );
 
@@ -487,6 +495,15 @@ router.post('/:id/toggle-active', authMiddleware, async (req, res) => {
           });
         }
 
+        const failure = otpFailureOf(driver);
+        const confirm = req.body?.confirm === true;
+        if (failure >= OTP_FAILURE_MAX && !confirm) {
+          return res.status(409).json({
+            success: false, needConfirm: true, failureCount: failure,
+            message: `این راننده ${failure} بار خطای OTP داشته است. در صورت خطای مجدد، سامانه حساب را مسدود می‌کند. آیا مطمئنید؟`,
+          });
+        }
+
         await resetDriverQuota(driver.nationalCode).catch(() => {});
 
         const canResumeOtp =
@@ -497,6 +514,7 @@ router.post('/:id/toggle-active', authMiddleware, async (req, res) => {
           expiresAt: canResumeOtp ? driver.otpExpiresAt : null,
           requestedAt: canResumeOtp ? driver.otpRequestedAt : null,
           documentId: canResumeOtp ? driver.documentId : null,
+          resetFailure: confirm || failure >= OTP_FAILURE_MAX,
         });
 
         return res.json({
@@ -591,7 +609,13 @@ router.get('/:id', authMiddleware, async (req, res) => {
       }
     }
 
-    res.json({ success: true, driver: { ...driver, groupName } });
+    const statsMap = await getSubmissionStatsForDrivers(req.user._id, [driver._id]);
+    const st = { ...(statsMap[String(driver._id)] || DEFAULT_STATS) };
+    st.otpUnfulfilled = driver.otpUnfulfilledToday || 0;
+    st.otpWrong = driver.otpWrongToday || 0;
+
+    res.json({ success: true, driver: { ...driver, groupName, submissionStats: st } });
+
   } catch (error) {
     console.error('Get Driver Error:', error);
     res.status(500).json({ success: false, message: 'خطای داخلی سرور' });
@@ -610,7 +634,9 @@ router.put('/:id', authMiddleware, async (req, res) => {
     if (!parsed.success) {
       return res.status(400).json({
         success: false,
-        message: parsed.error.errors[0]?.message || 'اطلاعات واردشده نامعتبر است',
+        message: parsed.error.issues?.[0]?.message 
+        || parsed.error.errors?.[0]?.message 
+        || 'اطلاعات واردشده نامعتبر است',    
         errors: parsed.error.errors,
       });
     }

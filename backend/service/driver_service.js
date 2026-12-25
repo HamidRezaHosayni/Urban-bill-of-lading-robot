@@ -15,7 +15,36 @@ export const BLOCK_DURATION_MS = 24 * 3600 * 1000; // ۲۴ ساعت
 export const TRIP_SPEED_KMH = Number(process.env.TRIP_SPEED_KMH) || 70;       // سرعت پیش‌فرض کامیون
 export const TRIP_LOADING_MINUTES = Number(process.env.TRIP_LOADING_MINUTES) || 30; // زمان بارگیری/تخلیه
 export const TRIP_POLL_MS = Number(process.env.TRIP_POLL_MS) || 60000;  
+export const OTP_FAILURE_MAX = 2;
 
+export const otpFailureOf = (d) => {
+  const day = tehranDayKey();
+  return d?.otpFailureDay === day ? Number(d?.otpFailureCount) || 0 : 0;
+};
+
+// ثبت یک خطای OTP: غیرفعال + فقط‌دستی + شمارنده+1 (سناریو ۲/۳/۴)
+export const registerOtpFailure = async (driverId, message, extra = {}) => {
+  const d = await DriverModel.findById(driverId).select('otpFailureDay otpFailureCount');
+  const day = tehranDayKey();
+  const same = d?.otpFailureDay === day;
+  const count = (same ? Number(d.otpFailureCount) || 0 : 0) + 1;
+  return await DriverModel.findByIdAndUpdate(driverId, {
+    $set: {
+      otpFailureDay: day, otpFailureCount: count,
+      isActive: false, manualOnly: true,
+      botStatus: 'blocked', blockedAt: new Date(),
+      lastStage: 'otp_failure', lastError: message,
+      otpRequestedAt: null, otpExpiresAt: null,
+      lockReason: 'otp_failure', lockedUntil: null,
+      ...extra,
+    },
+  }, { returnDocument: 'after' }).select('-password');
+};
+
+export const resetOtpFailure = async (driverId) =>
+  await DriverModel.findByIdAndUpdate(driverId, {
+    $set: { otpFailureDay: tehranDayKey(), otpFailureCount: 0 },
+  });
 
 const OTP_FIELDS = 'otpRequestDay otpReqCount otpUnfulfilledToday otpWrongToday blockedAt manualOnly';
 
@@ -36,23 +65,16 @@ export const otpCounters = (d) => {
 // allow=false → هیچ ارسالی مجاز | auto=false → فقط دستی
 export const otpGuard = (d) => {
   const c = otpCounters(d);
-  // گارد ۱: چند بار کد وارد نشده (خطر مسدودی سامانه)
-  if (c.unfulfilled >= OTP_MAX_UNFULFILLED) {
-    return { allow: false, auto: false, hard: true, counters: c,
-      reason: `${c.unfulfilled} بار کد وارد نشده. برای جلوگیری از مسدودی سامانه، راننده غیرفعال شد.` };
+  const f = otpFailureOf(d);
+  if (f >= OTP_FAILURE_MAX) {
+    return { allow: false, auto: false, hard: true, counters: c, failure: f,
+      reason: `${f} بار خطای OTP. برای جلوگیری از مسدودی سامانه، راننده غیرفعال شد.` };
   }
-  // گارد ۲: چند بار کد اشتباه (خطر مسدودی سامانه)
-  if (c.wrong >= OTP_MAX_WRONG) {
-    return { allow: false, auto: false, hard: true, counters: c,
-      reason: `${c.wrong} بار کد اشتباه وارد شده. خطر مسدودی ۱۰ ساعته.` };
+  if (f >= 1) {
+    return { allow: true, auto: false, hard: false, counters: c, failure: f,
+      reason: 'یک بار خطای OTP داشته است؛ ارسال خودکار متوقف شد. فقط دستی وارد کنید.' };
   }
-  // گارد ۳: یک بار خطا داشته → فقط دستی (خودکار متوقف)
-  if (c.unfulfilled >= 1 || c.wrong >= 1) {
-    return { allow: true, auto: false, hard: false, counters: c,
-      reason: 'یک بار خطا داشته است؛ ارسال خودکار متوقف شد. فقط دستی وارد کنید.' };
-  }
-
-  return { allow: true, auto: true, hard: false, counters: c, reason: null };
+  return { allow: true, auto: true, hard: false, counters: c, failure: f, reason: null };
 };
 
 // ═══════════ قفل یکپارچه ─══════════
@@ -64,34 +86,22 @@ export const blockDriver = async (driverId, { reason, message }) => {
     lastStage: reason,
     lastError: message,
     blockedAt: new Date(),
-    manualOnly: false,
+    manualOnly: true,
   };
   return await DriverModel.findByIdAndUpdate(driverId, { $set: patch },
     { returnDocument: 'after' }).select('-password');
 };
 
 // ═══════════ آزادسازی یکپارچه ─══════════
-export const unblockDriver = async (driverId, { resumeOtp = false, expiresAt = null, requestedAt = null, documentId = null } = {}) => {
-  const day = tehranDayKey();
+export const unblockDriver = async (driverId, { resumeOtp = false, expiresAt = null, requestedAt = null, documentId = null, resetFailure = false } = {}) => {
   const patch = {
     isActive: true,
     botStatus: resumeOtp ? 'awaiting_otp' : 'pending',
-    lockedUntil: null,
-    lockReason: null,
-    lastStage: 'activated_by_user',
-    lastError: null,
-    lastWarning: null,
-    // ریست شمارنده‌ها
-    otpRequestDay: day,
-    otpReqCount: 0,
-    otpUnfulfilledToday: 0,
-    otpWrongToday: 0,
-    otpRequestsToday: 0,
-    otpWrongCount: 0,
-    quotaResetAt: null,
-    // پرچم دستی
-    manualOnly: true,
+    lockedUntil: null, lockReason: null,
+    lastStage: 'activated_by_user', lastError: null, lastWarning: null,
+    manualOnly: true, // قانون ۷: فقط دستی
   };
+  if (resetFailure) { patch.otpFailureDay = tehranDayKey(); patch.otpFailureCount = 0; }
   if (resumeOtp) {
     patch.documentId = documentId;
     patch.otpRequestedAt = requestedAt;
@@ -107,11 +117,14 @@ export const unblockDriver = async (driverId, { resumeOtp = false, expiresAt = n
 // ═══════════ آزادسازی خودکار بعد از ۲۴ ساعت ─══════════
 export const releaseBlockedAfter24h = async (userId = null) => {
   const cutoff = new Date(Date.now() - BLOCK_DURATION_MS);
+
   const f = {
     botStatus: 'blocked',
     isActive: false,
     blockedAt: { $ne: null, $lte: cutoff },
+    lockReason: { $nin: ['otp_failure', 'otp_wrong', 'otp_wrong_twice', 'otp_unfulfilled_limit', 'daily_otp_limit'] },
   };
+
   if (userId) f.userId = userId;
 
   const docs = await DriverModel.find(f).select('_id nationalCode barnameData.driverFirstName barnameData.driverLastName');
@@ -180,16 +193,12 @@ export const bumpOtpWrong = async (driverId) => {
 
 // ریست otpUnfulfilledToday بعد از ثبت اولیه موفق
 export const resetOtpUnfulfilled = async (driverId) => {
-  const d = await DriverModel.findById(driverId).select(OTP_FIELDS);
-  if (!d) return;
   const day = tehranDayKey();
   await DriverModel.findByIdAndUpdate(driverId, {
     $set: {
       otpRequestDay: day,
-      otpReqCount: (d.otpRequestDay === day ? Number(d.otpReqCount) || 0 : 0) + 1,
-      otpRequestsToday: (d.otpRequestDay === day ? Number(d.otpRequestsToday) || 0 : 0) + 1,
-      otpUnfulfilledToday: 0,  // ← ریست بعد از ثبت موفق
-      manualOnly: false,       // ← پرچم دستی پاک می‌شود
+      otpUnfulfilledToday: 0,
+      manualOnly: false,
     },
   });
 };
@@ -263,38 +272,17 @@ export const deleteDriverById = async (id, userId) =>
 
 // ═══════════ آزادسازی خودکار ─══════════
 export const expireOtpWindows = async (userId = null) => {
-  const day = tehranDayKey();
   const f = {
     botStatus: 'awaiting_otp',
     otpExpiresAt: { $ne: null, $lte: new Date() },
     otpRequestedAt: { $ne: null },
   };
   if (userId) f.userId = userId;
-
-  const docs = await DriverModel.find(f).select(`_id ${OTP_FIELDS} nationalCode barnameData.driverFirstName barnameData.driverLastName`);
+  const docs = await DriverModel.find(f).select('_id nationalCode');
   if (!docs.length) return 0;
-
-  await DriverModel.bulkWrite(docs.map((d) => ({
-    updateOne: {
-      filter: { _id: d._id },
-      update: {
-        $set: {
-          botStatus: 'blocked',
-          isActive: false,
-          lockReason: 'otp_unfulfilled_limit',
-          lastStage: 'otp_window_elapsed',
-          lastError: `مهلت ۵ دقیقه‌ای کد تمام شد بدون ورود کد (${(d.otpUnfulfilledToday || 0) + 1}/${OTP_MAX_UNFULFILLED}). راننده غیرفعال شد — مدیر باید دستی فعال کند.`,
-          blockedAt: new Date(),
-          manualOnly: false,
-          otpRequestedAt: null,
-          otpExpiresAt: null,
-          otpRequestDay: day,
-          otpUnfulfilledToday: (d.otpRequestDay === day ? Number(d.otpUnfulfilledToday) || 0 : 0) + 1,
-        },
-      },
-    },
-  })));
-
+  for (const d of docs) {
+    await registerOtpFailure(d._id, 'مهلت ۵ دقیقه‌ای کد تمام شد و کدی وارد نشد. راننده غیرفعال شد — مدیر باید دستی فعال کند.');
+  }
   return docs.length;
 };
 
@@ -322,7 +310,7 @@ export const resetDailyQuota = async (userId = null) => {
   const r = await DriverModel.updateMany(f, {
     $set: {
       otpRequestDay: day, otpReqCount: 0, otpUnfulfilledToday: 0, otpWrongToday: 0,
-      otpRequestsToday: 0, otpWrongCount: 0, quotaResetAt: null,
+      otpRequestsToday: 0, otpWrongCount: 0, quotaResetAt: null,otpFailureCount: 0, otpFailureDay: day,
     },
   });
   return r.modifiedCount ?? 0;

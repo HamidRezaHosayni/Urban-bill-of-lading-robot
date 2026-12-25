@@ -1,7 +1,8 @@
+import mongoose from 'mongoose';
 import { registerInitial } from '../modules/barname-bot/index.js';
 import { SubmissionLogModel } from '../model/submissionLogModel.js';
 import {
-  applySubmissionPatch, bumpOtpRequest, resetOtpUnfulfilled, startTrip,
+  applySubmissionPatch, bumpOtpRequest, resetOtpUnfulfilled, startTrip, incrementDailySend,
 } from './driver_service.js';
 
 import {
@@ -48,6 +49,7 @@ export const submitDriverToBot = async (driverDoc, mode = 'manual') => {
 
   if (otpRequested) {
     requestImmediateTick(`stage1:${driverDoc.nationalCode}`);
+    await bumpOtpRequest(driverDoc._id).catch((e) => cerr('bumpOtpRequest_failed', { message: e.message }));
   }
 
   clog('stage1_result', {
@@ -70,7 +72,7 @@ export const submitDriverToBot = async (driverDoc, mode = 'manual') => {
   });
 
   if (ok && !otpRequested) {
-    // شروع سفر برای راننده
+    await incrementDailySend(driverDoc._id).catch((e) => cerr('incrementDailySend_failed', { message: e.message }));
     await startTrip(driverDoc._id).catch((e) => cerr('startTrip_failed', { message: e.message }));
     
     await logSuccess({
@@ -120,4 +122,41 @@ export const getSubmissionLogs = async (userId, { driverId, limit = 30 } = {}) =
   const f = { userId };
   if (driverId) f.driverId = driverId;
   return await SubmissionLogModel.find(f).sort({ createdAt: -1 }).limit(limit).lean();
+};
+
+export const getSubmissionStatsForDrivers = async (userId, driverIds = []) => {
+  if (!driverIds.length) return {};
+  const ids = driverIds.map((id) => new mongoose.Types.ObjectId(String(id)));
+  const rows = await SubmissionLogModel.aggregate([
+    { $match: { userId: new mongoose.Types.ObjectId(String(userId)), driverId: { $in: ids } } },
+    { $sort: { createdAt: 1 } },
+    { $group: {
+      _id: '$driverId',
+      total: { $sum: 1 },
+      success: { $sum: { $cond: ['$ok', 1, 0] } },
+      failed: { $sum: { $cond: ['$ok', 0, 1] } },
+      issued: { $sum: { $cond: [{ $ne: ['$documentId', null] }, 1, 0] } },
+      awaiting: { $sum: { $cond: [{ $eq: ['$status', 'awaiting_otp'] }, 1, 0] } },
+      blocked: { $sum: { $cond: [{ $eq: ['$status', 'blocked'] }, 1, 0] } },
+      locked: { $sum: { $cond: [{ $eq: ['$status', 'locked'] }, 1, 0] } },
+      auto: { $sum: { $cond: [{ $eq: ['$mode', 'auto'] }, 1, 0] } },
+      manual: { $sum: { $cond: [{ $eq: ['$mode', 'manual'] }, 1, 0] } },
+      lastAttemptAt: { $last: '$createdAt' },
+      lastOk: { $last: '$ok' },
+      lastMessage: { $last: '$message' },
+    } },
+  ]);
+  const map = {};
+  for (const r of rows) {
+    map[String(r._id)] = {
+      total: r.total, success: r.success, failed: r.failed, issued: r.issued,
+      awaiting: r.awaiting, blocked: r.blocked, locked: r.locked,
+      auto: r.auto, manual: r.manual,
+      successRate: r.total ? Math.round((r.success / r.total) * 100) : 0,
+      lastAttemptAt: r.lastAttemptAt ? new Date(r.lastAttemptAt).toISOString() : null,
+      lastOk: Boolean(r.lastOk), lastMessage: r.lastMessage || '',
+      otpUnfulfilled: 0, otpWrong: 0,
+    };
+  }
+  return map;
 };

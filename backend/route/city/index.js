@@ -51,6 +51,7 @@ router.post('/search', authMiddleware, async (req, res) => {
           results.push({
             province: province.name,
             city: city.name,
+            cityId: city.id || 0, 
             address: `${city.name}, ${province.name}`,
             lat: city.lat || null,
             lng: city.lng || null,

@@ -4,7 +4,7 @@ import { OtpInboxModel } from '../model/otpInboxModel.js';
 import { verifyOtp } from '../modules/barname-bot/index.js';
 import { getUserRecord, getQuota } from '../modules/barname-bot/redis-manager.js';
 import { mapVerifyResultToPatch, serverMessageOf } from '../route/otp/function.js';
-import { otpCounters, bumpOtpWrong, resetOtpWrong,incrementDailySend } from './driver_service.js';
+import { otpCounters, bumpOtpWrong, resetOtpWrong, incrementDailySend, registerOtpFailure, resetOtpFailure, otpFailureOf } from './driver_service.js';
 import { trace, maskUrl } from './otp_trace.js';
 
 const TEHRAN_OFFSET_MS = 3.5 * 3600 * 1000;
@@ -67,12 +67,15 @@ export const decodeSmsText = (raw) => {
 
 export const extractOtpCode = (text) => {
   const t = toEnDigits(String(text || '')).trim();
+  const len = cfg().codeLen || 6;
   const pure = t.match(/^\d{4,8}$/);
-  if (!pure) return null;
-  const len = cfg().codeLen;
-  if (len && t.length !== len) return null;
-  return pure[0];
+  if (pure) return (len && t.length !== len) ? null : pure[0];
+  const exact = t.match(new RegExp(`(?<!\\d)\\d{${len}}(?!\\d)`));
+  if (exact) return exact[0];
+  const any = t.match(/(?<!\d)\d{4,8}(?!\d)/);
+  return any ? any[0] : null;
 };
+
 
 export const parseInboxXml = (xml) => {
   const pick = (b, tag) => {
@@ -232,7 +235,7 @@ export const ingestMessages = async (messages, prov) => {
 
 // ───────── راننده‌های در انتظار ─────────
 const getAwaitingDrivers = async () => {
-  const rows = await DriverModel.find({ botStatus: 'awaiting_otp' })
+  const rows = await DriverModel.find({ botStatus: 'awaiting_otp', isActive: true, manualOnly: { $ne: true } })
     .select(`_id userId nationalCode isActive documentId otpRequestedAt otpExpiresAt otpSubmittedDocId otpAutoDocId otpVerifiedAt lockReason lockedUntil ${OTP_FIELDS} barnameData.driverMobile barnameData.driverFirstName barnameData.driverLastName`)
     .lean();
   if (!rows.length) return [];
@@ -272,134 +275,91 @@ const recoverStaleVerifying = async () => {
 // ───────── اعتبارسنجی ─────────
 export const verifyDriverOtp = async ({ driverId, code, source = 'manual', unicid = null, actor = null, force = false }) => {
   const key = String(driverId);
-  await trace({ stage: 'verify.start', driverId, message: `شروع (${source})`, meta: { source, unicid, code, force } });
+  const manual = source === 'manual';
+  await trace({ stage: 'verify.start', driverId, message: `شروع (${source})`, meta: { source, unicid, code } });
 
-  if (inFlight.has(key)) {
-    await trace({ stage: 'verify.skip.inflight', level: 'warn', driverId, message: 'تأیید قبلی در جریان است' });
-    return { success: false, message: 'اعتبارسنجی این راننده در جریان است؛ کمی صبر کنید.' };
-  }
+  if (inFlight.has(key)) return { success: false, message: 'اعتبارسنجی این راننده در جریان است؛ کمی صبر کنید.' };
   inFlight.add(key);
 
   try {
     const driver = await DriverModel.findById(driverId);
     if (!driver) return { success: false, message: 'راننده یافت نشد.' };
 
-    const alreadyVerified = Boolean(driver.otpVerifiedAt) || driver.botStatus === 'success';
     const windowOpen = Boolean(driver.otpExpiresAt && new Date(driver.otpExpiresAt) > new Date());
     const siteBlocked = ['otp_wrong_twice', 'site_blocked'].includes(driver.lockReason) && driver.lockedUntil && new Date(driver.lockedUntil) > new Date();
     const alreadySubmitted = driver.otpSubmittedDocId && String(driver.otpSubmittedDocId) === String(driver.documentId);
 
-    await trace({
-      stage: 'verify.guards', driverId, documentId: driver.documentId, message: 'گاردها',
-      meta: {
-        nationalCode: driver.nationalCode, alreadyVerified, windowOpen, siteBlocked, alreadySubmitted,
-        isActive: driver.isActive !== false, botStatus: driver.botStatus, otpExpiresAt: driver.otpExpiresAt,
-      },
-    });
+    await trace({ stage: 'verify.guards', driverId, documentId: driver.documentId, message: 'گاردها', meta: { manual, windowOpen, siteBlocked, alreadySubmitted, botStatus: driver.botStatus } });
 
-    if (alreadyVerified) return { success: false, message: 'این بارنامه قبلاً ثبت نهایی شده است.' };
-    if (!driver.documentId) return { success: false, message: 'شناسه سند موجود نیست؛ ثبت اولیه باید دوباره انجام شود.' };
-    if (!windowOpen) return { success: false, message: 'مهلت ۵ دقیقه‌ای کد تمام شده است.' };
-    if (siteBlocked) {
-      const mins = Math.ceil((new Date(driver.lockedUntil) - Date.now()) / 60000);
-      return { success: false, message: `حساب در سامانه مسدود است (${mins >= 60 ? Math.ceil(mins / 60) + ' ساعت' : mins + ' دقیقه'} باقی‌مانده).` };
-    }
-    if (source === 'auto' && driver.isActive === false) return { success: false, message: 'راننده غیرفعال است؛ فقط ورود دستی مجاز است.' };
-    if (source === 'auto' && alreadySubmitted) return { success: false, message: 'برای این سند قبلاً کد ارسال شده است.' };
-    if (source === 'manual' && alreadySubmitted && !force) {
-      return { success: false, needForce: true, message: 'برای این سند یک بار کد ارسال شده است. ارسال دوبارهٔ کد اشتباه می‌تواند حساب را مسدود کند. در صورت اطمینان، تأیید کنید.' };
+    // ─── گاردهای فقط-خودکار (دستی بدون فیلتر) ───
+    if (!manual) {
+      if (!driver.documentId) return { success: false, message: 'شناسه سند موجود نیست؛ ثبت اولیه باید دوباره انجام شود.' };
+      if (!windowOpen) return { success: false, message: 'مهلت ۵ دقیقه‌ای کد تمام شده است.' };
+      if (siteBlocked) return { success: false, message: 'حساب در سامانه مسدود است.' };
+      if (driver.isActive === false) return { success: false, message: 'راننده غیرفعال است؛ فقط ورود دستی مجاز است.' };
+      if (alreadySubmitted) return { success: false, message: 'برای این سند قبلاً کد ارسال شده است.' };
+    } else {
+      if (!driver.documentId) return { success: false, message: 'شناسه سند موجود نیست؛ ثبت اولیه باید دوباره انجام شود.' };
     }
 
-    // ─── پیش‌بررسی نشست: بدون کوکی هرگز به سامانه درخواست نمی‌زنیم ───
+    // ─── نشست (از نظر فنی برای هر دو لازم است) ───
     let rec = null;
     try { rec = await getUserRecord(driver.nationalCode); } catch { /* ignore */ }
     const cookieCount = rec?.sessionCookies ? String(rec.sessionCookies).split('; ').filter(Boolean).length : 0;
-
-    await trace({
-      stage: 'verify.session', level: rec && cookieCount > 0 ? 'info' : 'error',
-      driverId, documentId: driver.documentId,
-      message: rec ? (cookieCount > 0 ? `نشست سالم (${cookieCount} کوکی)` : 'کوکی نشست خالی است') : 'رکورد نشست در Redis نیست',
-      meta: rec ? {
-        status: rec.status, docMatch: String(rec.documentId) === String(driver.documentId),
-        hasCookies: cookieCount > 0, cookieCount, hasCsrf: Boolean(rec.formCsrfToken),
-        otpSentAt: rec.otpSentAt,
-        ageSeconds: rec.otpSentAt ? Math.round((Date.now() - Number(rec.otpSentAt)) / 1000) : null,
-      } : {},
-    });
-
     if (!rec || cookieCount === 0) {
-      await trace({
-        stage: 'verify.abort.no_session', level: 'error', driverId, documentId: driver.documentId,
-        message: 'ارسال متوقف شد: کوکی نشست موجود نیست (علت خطای ۴۰۰). ثبت اولیه باید دوباره انجام شود.',
-      });
-      return {
-        success: false, stage: 'session_missing',
-        message: 'کوکی نشست ذخیره نشده است؛ ارسال کد ممکن نیست. ثبت اولیه باید دوباره انجام شود.',
-      };
+      return { success: false, stage: 'session_missing', message: 'کوکی نشست ذخیره نشده است؛ ثبت اولیه باید دوباره انجام شود.' };
     }
 
     const lockSet = { otpSubmittedDocId: String(driver.documentId), botStatus: 'verifying', otpSource: source, lastError: null };
-    if (source === 'auto') lockSet.otpAutoDocId = String(driver.documentId);
+    if (!manual) lockSet.otpAutoDocId = String(driver.documentId);
     await DriverModel.findByIdAndUpdate(driverId, { $set: lockSet });
 
-    await trace({ stage: 'verify.bot_call', driverId, documentId: driver.documentId, message: `فراخوانی ربات با کد ${code}`, meta: { nationalCode: driver.nationalCode, cookieCount } });
-    const t0 = Date.now();
-    const result = await verifyOtp({ nationalCode: driver.nationalCode, mobile: driver.barnameData?.driverMobile, code });
-    const elapsed = Date.now() - t0;
-
-    await trace({
-      stage: 'verify.bot_result', level: result?.success ? 'success' : 'warn', driverId, documentId: driver.documentId,
-      message: result?.success ? `ربات موفق (${elapsed}ms)` : `ربات ناموفق [${result?.error?.stage}] (${elapsed}ms)`,
-      meta: {
-        elapsedMs: elapsed, stage: result?.error?.stage || 'success',
-        botMessage: result?.success ? result.message : result?.error?.message,
-        serverResponse: result?.error?.serverResponse ?? null, trackingCode: result?.data?.trackingCode ?? null,
-      },
-    });
+    const result = await verifyOtp({ nationalCode: driver.nationalCode, mobile: driver.barnameData?.driverMobile, code, manual });
 
     const patch = mapVerifyResultToPatch(result, source);
     await DriverModel.findByIdAndUpdate(driverId, { $set: patch, $inc: { otpAttempts: 1 } });
-    await trace({ stage: 'verify.patch', driverId, documentId: driver.documentId, message: `وضعیت جدید: ${patch.botStatus}`, meta: patch });
-
-    if (['otp_wrong', 'otp_wrong_blocked'].includes(result?.error?.stage)) {
-      await bumpOtpWrong(driverId).catch(() => {});
-      await trace({ stage: 'verify.wrong_counted', level: 'warn', driverId, message: 'شمارندهٔ کد اشتباه افزایش یافت؛ ارسال خودکار امروز متوقف شد' });
-    }
 
     const name = `${driver.barnameData?.driverFirstName ?? ''} ${driver.barnameData?.driverLastName ?? ''}`.trim() || driver.nationalCode;
+    const err = result?.error ?? {};
 
     if (result?.success) {
-      // ریست شمارنده کد اشتباه
       await resetOtpWrong(driverId).catch(() => {});
-      
-      // افزایش شمارنده ارسال روزانه فقط بعد از ثبت نهایی
+      await resetOtpFailure(driverId).catch(() => {});
       await incrementDailySend(driverId).catch(() => {});
-      
-      await trace({
-        stage: 'verify.success', level: 'success', driverId, documentId: driver.documentId,
-        message: `«${name}» نهایی شد — کد رهگیری: ${result.data?.trackingCode || 'ندارد'}`, meta: { source, unicid },
-      });
-      return { success: true, message: result.message || 'بارنامه ثبت نهایی شد.', trackingCode: result.data?.trackingCode || null, driver: patch };
+      await trace({ stage: 'verify.success', level: 'success', driverId, message: `«${name}» نهایی شد`, meta: { source } });
+      return { success: true, message: result.message || 'بارنامه ثبت نهایی شد.', trackingCode: result.data?.trackingCode || null, failureCount: 0, driver: patch };
     }
 
+    // ─── خطا → سناریو ۲/۳/۴ ───
+    const failureStages = ['otp_wrong', 'otp_wrong_blocked', 'otp_expired', 'daily_otp_limit', 'blocked'];
+    let failureCount = otpFailureOf(driver);
+    if (failureStages.includes(err.stage)) {
+      const extra =
+        err.stage === 'otp_wrong_blocked' ? { lockReason: 'otp_wrong_twice', lockedUntil: patch.lockedUntil } :
+        err.stage === 'blocked' ? { lockReason: err.blockReason || 'site_blocked', lockedUntil: patch.lockedUntil } :
+        err.stage === 'daily_otp_limit' ? { lockReason: 'daily_otp_limit' } : {};
+      const updated = await registerOtpFailure(driverId, err.message || 'خطای OTP', extra);
+      failureCount = Number(updated?.otpFailureCount) || failureCount + 1;
+      await bumpOtpWrong(driverId).catch(() => {});
+    }
 
-    const err = result?.error ?? {};
     const sysMsg = serverMessageOf(err);
-    await trace({
-      stage: 'verify.failed', level: 'error', driverId, documentId: driver.documentId,
-      message: `«${name}» ناموفق [${err.stage}] — سامانه: ${sysMsg || err.message}`,
-      meta: { source, unicid, stage: err.stage, serverMessage: sysMsg, deactivated: patch.isActive === false, botError: err },
-    });
-
-    return { success: false, message: err.message || 'اعتبارسنجی ناموفق بود.', stage: err.stage, serverMessage: sysMsg, deactivated: patch.isActive === false, driver: patch };
+    const isOtpFailure = failureStages.includes(err.stage);
+    if (!isOtpFailure) {
+      // خطای موقت/زیرساختی: قفل ارسال باز شود تا تلاش مجدد ممکن باشد
+      await DriverModel.findByIdAndUpdate(driverId, { $set: { otpSubmittedDocId: null, otpAutoDocId: null } }).catch(() => {});
+    }
+    await trace({ stage: 'verify.failed', level: 'error', driverId, message: `«${name}» ناموفق [${err.stage}] — ${sysMsg || err.message}`, meta: { source, failureCount, isOtpFailure } });
+    return { success: false, message: err.message || 'اعتبارسنجی ناموفق بود.', stage: err.stage, serverMessage: sysMsg, deactivated: isOtpFailure, failureCount, driver: patch };
   } catch (error) {
-    await trace({ stage: 'verify.exception', level: 'error', driverId, message: error.message, meta: { stack: error.stack?.slice(0, 400) } });
+    await trace({ stage: 'verify.exception', level: 'error', driverId, message: error.message });
     await DriverModel.findByIdAndUpdate(driverId, { $set: { botStatus: 'awaiting_otp', lastError: error.message } }).catch(() => {});
     return { success: false, message: error.message };
   } finally {
     inFlight.delete(key);
   }
 };
+
 
 // ───────── تطبیق ─────────
 const matchForDriver = async (d, mobileCounts) => {
@@ -416,8 +376,8 @@ const matchForDriver = async (d, mobileCounts) => {
   if (!key || key.length !== 10) return skip('match.skip.mobile', `شماره نامعتبر: ${d.barnameData?.driverMobile}`);
   if ((mobileCounts.get(key) || 0) > 1) return skip('match.skip.duplicate_mobile', 'شماره بین چند راننده مشترک است — فقط دستی', { mobile: key });
   if (d.otpSubmittedDocId && String(d.otpSubmittedDocId) === String(d.documentId)) return skip('match.skip.submitted', 'برای این سند قبلاً کد ارسال شده');
-  if (counters.wrong >= 1) return skip('match.skip.wrong_today', 'امروز کد اشتباه داشته — فقط دستی', { counters });
-
+  if (otpFailureOf(d) >= 1) return skip('match.skip.failure_today', 'امروز خطای OTP داشته — فقط دستی', { failure: otpFailureOf(d) });
+  
   const siteBlocked = ['otp_wrong_twice', 'site_blocked'].includes(d.lockReason) && d.lockedUntil && new Date(d.lockedUntil) > new Date();
   if (siteBlocked) return skip('match.skip.site_blocked', 'سامانه حساب را مسدود کرده است', { lockedUntil: d.lockedUntil });
 
@@ -521,16 +481,16 @@ export const otpTick = async () => {
   } finally { ticking = false; }
 };
 
+let lastBurstAt = 0;
 export const requestImmediateTick = (reason = 'manual') => {
-  if (immediateTimer) return;
-  const delay = cfg().immediateDelayMs;
-  immediateTimer = setTimeout(() => {
-    immediateTimer = null;
-    trace({ stage: 'poll.immediate', message: `بررسی فوری پنل (${reason})` })
-      .then(() => otpTick())
-      .catch((e) => trace({ stage: 'poll.immediate_error', level: 'error', message: e.message }));
-  }, delay);
-  trace({ stage: 'poll.immediate_scheduled', message: `بررسی فوری تا ${delay}ms دیگر برنامه‌ریزی شد (${reason})` });
+  const now = Date.now();
+  if (now - lastBurstAt < 5000) return;
+  lastBurstAt = now;
+  const delays = [cfg().immediateDelayMs, 10000, 20000, 40000];
+  delays.forEach((d) => setTimeout(() => {
+    otpTick().catch((e) => trace({ stage: 'poll.burst_error', level: 'error', message: e.message }));
+  }, d));
+  trace({ stage: 'poll.immediate_scheduled', message: `بررسی فوری + retry (${reason})`, meta: { delays } });
 };
 
 // ───────── واچر و تنظیمات ─────────
