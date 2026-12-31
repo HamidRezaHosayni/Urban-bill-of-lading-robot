@@ -24,6 +24,209 @@ const isInfraStatus = (s) => s === 503 || s === 408 || s === 502 || s === 504;
 const isNetError = (e) => ['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EAI_AGAIN', 'ENOTFOUND', 'ERR_BAD_RESPONSE'].includes(e?.code);
 const shouldRetryAny = (r) => isInfraStatus(r?.status) || isNetError(r) || r?.name === 'Error';
 
+// سامانه شهر را جداگانه از آدرس دریافت می‌کند. اگر آدرس هم با شهر شروع شود،
+// سامانه آن را دوباره کنار نام شهر نمایش می‌دهد؛ بنابراین فقط پیشوندهای تکراری
+// شهر را از آدرس حذف می‌کنیم و بخش محله/منطقه/خیابان را نگه می‌داریم.
+const LOCATION_SEPARATOR = /[,،؛;|/–—-]+/;
+const REVERSE_GEOCODER_URL = process.env.REVERSE_GEOCODER_URL || 'https://nominatim.openstreetmap.org/reverse';
+const REVERSE_GEOCODE_TIMEOUT_MS = 8000;
+const REVERSE_GEOCODE_CACHE_TTL_MS = 10 * 60 * 1000;
+const REVERSE_GEOCODE_MIN_INTERVAL_MS = 1000;
+const reverseGeocodeCache = new Map();
+let reverseGeocodeQueue = Promise.resolve();
+let lastReverseGeocodeAt = 0;
+
+const escapeLocationRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const normalizeLocationText = (value) => String(value ?? '')
+  .replace(/[يى]/g, 'ی')
+  .replace(/ك/g, 'ک')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const normalizeLocationCity = (value) => {
+  const raw = normalizeLocationText(value);
+  if (!raw) return '';
+
+  const parts = raw.split(LOCATION_SEPARATOR).map((part) => part.trim()).filter(Boolean);
+  const repeatedCity = parts.length > 1 && parts.every((part) => part === parts[0])
+    ? parts[0]
+    : raw;
+
+  return repeatedCity.replace(/^(?:استان|شهرستان|شهر)\s+/u, '').trim();
+};
+
+const locationCompareKey = (value) => normalizeLocationText(value)
+  .replace(/^(?:استان|شهرستان|شهر)\s+/u, '')
+  .toLowerCase();
+
+const stripRepeatedCityPrefix = (address, cityName) => {
+  let clean = normalizeLocationText(address);
+  const city = normalizeLocationCity(cityName);
+  if (!clean || !city) return clean;
+
+  const cityPattern = escapeLocationRegex(city);
+  const prefixPattern = new RegExp(
+    `^(?:(?:استان|شهرستان|شهر)\\s+)?${cityPattern}\\s*(?:[,،؛;|/–—-]\\s*|$)`,
+    'iu'
+  );
+
+  // چند بار تکرار پشت سر هم را حذف می‌کند؛ برای مثال:
+  // «قم، قم-قم-ولیعصر-...» → «ولیعصر-...»
+  for (let i = 0; i < 20; i += 1) {
+    const next = clean.replace(prefixPattern, '').trim();
+    if (next === clean) break;
+    clean = next;
+  }
+
+  return clean.replace(/^[,،؛;|/\-–—\s]+/, '').trim();
+};
+
+const formatLocationForRegister = (cityName, address) => ({
+  cityName: normalizeLocationCity(cityName),
+  address: stripRepeatedCityPrefix(address, cityName),
+});
+
+// سامانه در چاپ نهایی متن address را نمایش می‌دهد و نام شهر را از فیلد جداگانه
+// کنار آن اضافه نمی‌کند؛ بنابراین شهر را دقیقاً یک‌بار به ابتدای آدرس اضافه می‌کنیم.
+const formatAddressWithCity = ({ cityName, address }) => [cityName, address]
+  .map(normalizeLocationText)
+  .filter(Boolean)
+  .join('، ');
+
+const coordinateKey = (lat, lng) => {
+  const latitude = Number(lat);
+  const longitude = Number(lng);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return '';
+  return `${latitude.toFixed(5)},${longitude.toFixed(5)}`;
+};
+
+const rememberReverseGeocode = (key, value) => {
+  if (reverseGeocodeCache.size >= 250) {
+    const firstKey = reverseGeocodeCache.keys().next().value;
+    reverseGeocodeCache.delete(firstKey);
+  }
+  reverseGeocodeCache.set(key, { ...value, expiresAt: Date.now() + REVERSE_GEOCODE_CACHE_TTL_MS });
+};
+
+const withReverseGeocodeRateLimit = (task) => {
+  const run = reverseGeocodeQueue.then(async () => {
+    const waitMs = REVERSE_GEOCODE_MIN_INTERVAL_MS - (Date.now() - lastReverseGeocodeAt);
+    if (waitMs > 0) await delay(waitMs);
+    lastReverseGeocodeAt = Date.now();
+    return task();
+  });
+
+  reverseGeocodeQueue = run.catch(() => undefined);
+  return run;
+};
+
+const reverseGeocodeLocation = async (cityName, lat, lng) => {
+  const key = coordinateKey(lat, lng);
+  if (!key) return null;
+
+  const cached = reverseGeocodeCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached;
+  if (cached) reverseGeocodeCache.delete(key);
+
+  try {
+    const result = await withReverseGeocodeRateLimit(async () => {
+      const [latitude, longitude] = key.split(',');
+      const url = new URL(REVERSE_GEOCODER_URL);
+      url.searchParams.set('format', 'jsonv2');
+      url.searchParams.set('lat', latitude);
+      url.searchParams.set('lon', longitude);
+      url.searchParams.set('zoom', '18');
+      url.searchParams.set('addressdetails', '1');
+      url.searchParams.set('accept-language', 'fa');
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), REVERSE_GEOCODE_TIMEOUT_MS);
+      try {
+        const response = await fetch(url, {
+          headers: {
+            Accept: 'application/json',
+            // نام عمومی برنامه؛ اطلاعات کاربر یا پروژه به سرویس بیرونی ارسال نمی‌شود.
+            'User-Agent': 'shipping-app-location-lookup/1.0',
+          },
+          signal: controller.signal,
+        });
+        if (!response.ok) return null;
+
+        const payload = await response.json();
+        const address = payload?.address || {};
+        const resolvedCity = normalizeLocationCity(
+          cityName || address.city || address.town || address.municipality || address.village
+        );
+        const parts = [
+          address.neighbourhood,
+          address.quarter,
+          address.suburb,
+          address.city_district,
+          address.road,
+          address.pedestrian,
+          address.residential,
+          address.industrial,
+          address.hamlet,
+          address.village,
+        ]
+          .map(normalizeLocationText)
+          .filter(Boolean)
+          .filter((part, index, all) => all.findIndex((item) => locationCompareKey(item) === locationCompareKey(part)) === index)
+          .filter((part) => locationCompareKey(part) !== locationCompareKey(resolvedCity));
+
+        const resolved = {
+          cityName: resolvedCity,
+          // txtAddressSource/txtAddressDest در فرم رسمی حداکثر ۲۵۰ کاراکتر هستند.
+          address: parts.join('، ').slice(0, 250),
+        };
+        rememberReverseGeocode(key, resolved);
+        return resolved;
+      } finally {
+        clearTimeout(timeout);
+      }
+    });
+
+    return result;
+  } catch (error) {
+    log('ReverseGeocode', 'تبدیل مختصات به آدرس انجام نشد؛ از آدرس ذخیره‌شده استفاده می‌شود.', {
+      reason: error?.name === 'AbortError' ? 'timeout' : error?.message,
+    }, 'warning');
+    return null;
+  }
+};
+
+const resolveLocationForRegister = async (cityName, address, lat, lng) => {
+  const formatted = formatLocationForRegister(cityName, address);
+  if (formatted.address) return formatted;
+
+  // وقتی فقط «شهر، استان» ذخیره شده، آدرس واقعی را از نقطه‌ای که مدیر روی نقشه
+  // ثبت کرده می‌خوانیم. اگر سرویس در دسترس نباشد، validation عمداً خطا می‌دهد
+  // تا آدرس ساختگی به سامانه رسمی ارسال نشود.
+  const reverse = await reverseGeocodeLocation(formatted.cityName, lat, lng);
+  if (!reverse?.address) return formatted;
+
+  return {
+    cityName: formatted.cityName || reverse.cityName,
+    address: formatLocationForRegister(formatted.cityName || reverse.cityName, reverse.address).address,
+  };
+};
+
+const resolveRegisterLocations = async (barnameData) => ({
+  source: await resolveLocationForRegister(
+    barnameData.sourceCityName,
+    barnameData.sourceAddress,
+    barnameData.sourceLatM,
+    barnameData.sourceLonM
+  ),
+  destination: await resolveLocationForRegister(
+    barnameData.DestinationCityName,
+    barnameData.DestinationAddress,
+    barnameData.destLatM,
+    barnameData.destLonM
+  ),
+});
+
 // ═══════════════════════════════════════════════
 // توابع کمکی برای استخراج لیست کالاها
 // ═══════════════════════════════════════════════
@@ -362,7 +565,7 @@ async function extractCookies(client, url = BASE_URL) {
   }
 }
 
-function validateBarnameData(b) {
+function validateBarnameData(b, resolvedLocations = null) {
   if (!b) return { valid: false, missingRequired: ['barnameData خالی است'] };
 
   const missing = [];
@@ -383,15 +586,19 @@ function validateBarnameData(b) {
   if (!b.receiverMobile?.trim()) missing.push('موبایل گیرنده');
 
   // ─── مبدأ (flat) ───
-  if (!b.sourceCityName?.trim()) missing.push('شهر مبدأ');
-  if (!b.sourceAddress?.trim()) missing.push('آدرس مبدأ');
+  const sourceLocation = resolvedLocations?.source
+    || formatLocationForRegister(b.sourceCityName, b.sourceAddress);
+  if (!sourceLocation.cityName) missing.push('شهر مبدأ');
+  if (!sourceLocation.address) missing.push('آدرس/محله مبدأ');
   if (!b.sourceLatM || !b.sourceLonM) {
     missing.push('مختصات مبدأ (حداقل یک نقطه روی نقشه)');
   }
 
   // ─── مقصد (flat) ───
-  if (!b.DestinationCityName?.trim()) missing.push('شهر مقصد');
-  if (!b.DestinationAddress?.trim()) missing.push('آدرس مقصد');
+  const destinationLocation = resolvedLocations?.destination
+    || formatLocationForRegister(b.DestinationCityName, b.DestinationAddress);
+  if (!destinationLocation.cityName) missing.push('شهر مقصد');
+  if (!destinationLocation.address) missing.push('آدرس/محله مقصد');
   if (!b.destLatM || !b.destLonM) {
     missing.push('مختصات مقصد (حداقل یک نقطه روی نقشه)');
   }
@@ -434,31 +641,34 @@ export async function registerInitial(userData) {
     if (!nationalCode || !password || !barnameData) {
       return botError('validation', 'اطلاعات ورودی ناقص است.');
     }
-const v = validateBarnameData(barnameData);
-if (!v.valid) {
-  log('registerInitial', '❌ فیلدهای missing:', v.missingRequired, 'error');
-  log('registerInitial', '📋 ساختار barnameData:', {
-    driverFirstName: barnameData.driverFirstName,
-    driverLastName: barnameData.driverLastName,
-    driverNationalCode: barnameData.driverNationalCode,
-    senderFirstName: barnameData.senderFirstName,
-    senderLastName: barnameData.senderLastName,
-    senderMobile: barnameData.senderMobile,
-    receiverFirstName: barnameData.receiverFirstName,
-    receiverLastName: barnameData.receiverLastName,
-    receiverMobile: barnameData.receiverMobile,
-    source: barnameData.source,
-    destination: barnameData.destination,
-    t1: barnameData.t1,
-    t2: barnameData.t2,
-    t3: barnameData.t3,
-    t4: barnameData.t4,
-    rent: barnameData.rent,
-    value: barnameData.value,
-    loadList: barnameData.loadList?.length || 0,
-  }, 'error');
-  return botError('validation', `فیلدهای ضروری وجود ندارند: ${v.missingRequired.join('، ')}`, { missingFields: v.missingRequired });
-}
+    // اگر آدرس ذخیره‌شده فقط نام شهر/استان باشد، از مختصات انتخاب‌شده روی نقشه
+    // نام محله/خیابان را می‌گیریم تا فیلد اجباری سامانه رسمی خالی نماند.
+    const registerLocations = await resolveRegisterLocations(barnameData);
+    const v = validateBarnameData(barnameData, registerLocations);
+    if (!v.valid) {
+      log('registerInitial', '❌ فیلدهای missing:', v.missingRequired, 'error');
+      log('registerInitial', '📋 ساختار barnameData:', {
+        driverFirstName: barnameData.driverFirstName,
+        driverLastName: barnameData.driverLastName,
+        driverNationalCode: barnameData.driverNationalCode,
+        senderFirstName: barnameData.senderFirstName,
+        senderLastName: barnameData.senderLastName,
+        senderMobile: barnameData.senderMobile,
+        receiverFirstName: barnameData.receiverFirstName,
+        receiverLastName: barnameData.receiverLastName,
+        receiverMobile: barnameData.receiverMobile,
+        source: barnameData.source,
+        destination: barnameData.destination,
+        t1: barnameData.t1,
+        t2: barnameData.t2,
+        t3: barnameData.t3,
+        t4: barnameData.t4,
+        rent: barnameData.rent,
+        value: barnameData.value,
+        loadList: barnameData.loadList?.length || 0,
+      }, 'error');
+      return botError('validation', `فیلدهای ضروری وجود ندارند: ${v.missingRequired.join('، ')}`, { missingFields: v.missingRequired });
+    }
 
     const quota = await getQuota(nationalCode);
 
@@ -656,10 +866,14 @@ if (!v.valid) {
 
 
     // ───────── ۸) Payload ─────────
+    // شهر در فیلد جداگانه ارسال می‌شود و آدرس فقط شامل محله/منطقه/خیابان است.
+    const sourceLocation = registerLocations.source;
+    const destinationLocation = registerLocations.destination;
+
     const registerPayload = new URLSearchParams({
       IsDraft: 'false',
-      DestinationAddress: barnameData.DestinationAddress || '',
-      DestinationCityName: barnameData.DestinationCityName || '',
+      DestinationAddress: formatAddressWithCity(destinationLocation),
+      DestinationCityName: destinationLocation.cityName,
       destLatM: String(barnameData.destLatM || ''),
       destLonM: String(barnameData.destLonM || ''),
       DestinationPostalCode: barnameData.DestinationPostalCode || '',
@@ -679,10 +893,10 @@ if (!v.valid) {
       senderNationalCode: barnameData.senderNationalCode || '',
       senderPostalCode: barnameData.senderPostalCode || '',
       senderTelNumber: barnameData.senderTelNumber || '',
-      sourceAddress: barnameData.sourceAddress || '',
+      sourceAddress: formatAddressWithCity(sourceLocation),
       sourceLatM: String(barnameData.sourceLatM || ''),
       sourceLonM: String(barnameData.sourceLonM || ''),
-      sourceCityName: barnameData.sourceCityName || '',
+      sourceCityName: sourceLocation.cityName,
       sourcePostalCode: barnameData.sourcePostalCode || '',
       t1: String(barnameData.t1 || ''), t2: String(barnameData.t2 || ''),
       t3: String(barnameData.t3 || ''), t4: String(barnameData.t4 || ''),
@@ -709,6 +923,7 @@ if (!v.valid) {
         sourceLonM: registerPayload.get('sourceLonM'),
         sourcePostalCode: registerPayload.get('sourcePostalCode'),
         DestinationCityName: registerPayload.get('DestinationCityName'),
+        DestinationAddress: registerPayload.get('DestinationAddress'),
         destLatM: registerPayload.get('destLatM'),
         destLonM: registerPayload.get('destLonM'),
         loadList: registerPayload.get('loadList'),
