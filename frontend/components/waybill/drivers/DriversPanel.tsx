@@ -9,6 +9,7 @@ import { api } from '@/services/api';
 import type { Driver } from '../types';
 import { cn, driverFullName } from '../utils';
 import { useDrivers } from './useDrivers';
+import { useDriverGroups } from '../submission/useDriverGroups';
 import { useSubmissionQueue } from '../submission/useSubmissionQueue';
 import AutoSubmitPanel from '../submission/AutoSubmitPanel';
 import DriverStatsBar from './DriverStatsBar';
@@ -49,6 +50,7 @@ export default function DriversPanel({
   const [refreshing, setRefreshing] = useState(false);
 
   const { queue, busy, start, stop } = useSubmissionQueue(onQueueProgress);
+  const { groups } = useDriverGroups(refreshKey);
   const {
     items, total, pages, loading, error, stats, cities, filters, isFiltered,
     patchFilters, resetFilters, reload, reloadMeta,
@@ -84,7 +86,7 @@ export default function DriversPanel({
 
   return (
     <>
-      <AutoSubmitPanel queue={queue} stats={stats} busy={busy} onStart={start} onStop={stop} />
+      <AutoSubmitPanel queue={queue} stats={stats} busy={busy} groups={groups} onStart={start} onStop={stop} />
 
       <div id="drivers-panel" className="drv-panel-bg overflow-hidden rounded-2xl border border-slate-200 border-b-4 border-b-slate-300 bg-white dark:border-white/10 dark:border-b-slate-950 dark:bg-slate-900/80">
         <div className="flex items-center justify-between gap-3 px-4 py-3.5">
